@@ -205,7 +205,7 @@ def main(argv: list[str] | None = None, *, service_stop: threading.Event | None 
                 tls_host = args.server_name.lower() + (f":{port}" if port!=443 else "")
             if sqlite3.sqlite_version_info < (3, 38, 0):
                 raise ValueError("SQLite 3.38 이상이 필요합니다.")
-            for filename in ("index.html", "app.js", "style.css", "print.js", "live.html", "live.css", "live.js", "login.html", "login.js", "ai.js", "ai.css"):
+            for filename in ("index.html", "app.js", "style.css", "print.js", "live.html", "live.css", "live.js", "login.html", "login.js", "ai.js", "ai.css", "ops.js", "ops.html", "ops.css"):
                 if not (ROOT / "web" / filename).is_file():
                     raise ValueError("웹 화면 파일이 누락됐습니다.")
             if not (ROOT / "data" / "wms-capture.json").is_file():
@@ -218,6 +218,9 @@ def main(argv: list[str] | None = None, *, service_stop: threading.Event | None 
                     raise ValueError("원인 후보 모델 파일과 버전을 확인하세요.")
                 print("AI unavailable. Monitoring continues.",file=sys.stderr,flush=True)
             if args.check:
+                from app.ai_retrieval import answer
+                if answer("HTTP 502",[])["status"]!="grounded":
+                    raise ValueError("로컬 운영 매뉴얼의 자료 구조를 확인하세요.")
                 # 기존 DB를 열거나 변경하지 않고 같은 저장 경로에 임시 DB를 만든다.
                 if db_path.exists() and not db_path.is_file():
                     raise ValueError("DB 파일 경로가 올바르지 않습니다.")

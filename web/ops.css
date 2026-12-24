@@ -1,0 +1,30 @@
+/* 상단 내비게이션은 관제 화면과 공유한다. 작업 영역은 긴 별칭도 줄바꿈한다. */
+.user{white-space:nowrap;font-size:13px;color:var(--green);font-weight:600}
+#pages{align-items:center;display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}
+#pages a{border:0;border-radius:9px;padding:9px 16px;color:var(--ink);background:#e6eeee}
+#pages a[aria-current]{color:white;background:#11594f}
+#pages a:hover{box-shadow:inset 0 0 0 2px #69ad9d}
+.workspace{align-items:start}.workspace .panel,.stack,#report{min-width:0}
+#queue,#history,#channels,#plans,#edges,#series,#logs,#scores,#similar,#manual,#report{margin-top:15px}
+#history,#manual,#queue{max-height:480px;overflow:auto}
+#manual{white-space:pre-line;line-height:1.8}
+.pair,.ticket,#nodes,.sheet,.search{display:grid;gap:10px}
+.pair{grid-template-columns:repeat(2,minmax(0,1fr))}.search{grid-template-columns:minmax(0,1fr) auto}
+.ticket{grid-template-columns:76px minmax(0,1fr) auto;text-align:left;align-items:center;padding:15px;width:100%;margin:6px 0}
+.ticket[aria-pressed=true]{background:#eff9f6;border-color:#69ad9d}
+.ticket small,.line small,.node small{display:block;font-weight:400}
+#nodes{grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:15px}
+#edges{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr))}
+.edge{display:grid;grid-template-columns:1fr 48px 1fr;align-items:center;text-align:center}
+.endpoint{border-radius:10px;padding:15px 6px;border:1px solid var(--border);background:#f6faf9;display:grid;justify-items:center;gap:6px}
+.arrow{height:2px;background:#70a89d;position:relative}.arrow:after{content:"";position:absolute;right:0;top:-5px;border-left:8px solid #478d7e;border-top:6px solid transparent;border-bottom:6px solid transparent}
+.line{padding:12px 0;border-top:1px solid #e2e9e9;line-height:1.7}
+.line:first-child{border-top:none}.line button{padding:5px 10px;margin:7px 6px 0 0}.line p{margin:5px 0}
+.sheet{grid-template-columns:minmax(90px,2fr) repeat(4,minmax(65px,1fr));align-items:center;font-variant-numeric:tabular-nums}
+.sheet:first-child{color:var(--muted);font-size:12px}
+#report{overflow:auto}#report .metrics{margin:16px 0}
+footer{padding:20px 0 40px}
+.flex,.row{flex-wrap:wrap}select,input{max-width:100%}.wrap>*{min-width:0}
+@media(max-width:800px){#pages a{padding:7px 10px;font-size:13px}.ticket{grid-template-columns:1fr auto}.ticket>div{grid-row:2;grid-column:1/-1}.pair{grid-template-columns:1fr}.sheet{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}.sheet>:first-child{grid-column:1/-1}.user{white-space:normal}.bar nav{gap:10px;flex-wrap:wrap}#period{width:100%}}
+/* 인쇄에는 현재 선택한 보고서만 담아 운영자 계정과 내부 이력을 제외한다. */
+@media print{header,#pages,#stats,.heading,#notice,#reports button,footer{display:none!important}body,.panel{background:white;box-shadow:none;border:none}#report{overflow:visible}.sheet{break-inside:avoid}}

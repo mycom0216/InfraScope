@@ -1,0 +1,118 @@
+name: Compose HTTPS verification
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    # GitHub가 작업마다 새로 준비하는 러너만 사용한다. 기존 배포 서버로 접속하지 않는다.
+    env:
+      COMPOSE_PROJECT_NAME: scope_ci
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build isolated Linux image
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p local/tls
+          chmod 0755 local/tls
+          # CI 전용 임시 인증서를 매번 생성한다. 호스트의 신뢰 저장소는 바꾸지 않는다.
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+            -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' \
+            -keyout local/tls/server.key -out local/tls/server.crt 2>/dev/null
+          chmod 0644 local/tls/server.crt
+          chmod 0600 local/tls/server.key
+          sudo chown 10001:10001 local/tls/server.key
+          # 실제 비밀값 대신 빈 표시 파일로 빌드 허용 목록을 확인한다.
+          touch data/diagnosis/unlisted.json app/unlisted.py web/unlisted.js
+          docker compose config --quiet
+          docker compose build monitor
+          docker compose run --rm -T monitor --check --db /state/history.sqlite3
+
+      - name: Create throwaway admin and verify the image boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+          export IS_CI_PASS=$(openssl rand -hex 24)
+          echo "::add-mask::$IS_CI_PASS"
+          echo "IS_CI_PASS=$IS_CI_PASS" >> "$GITHUB_ENV"
+          # 대화형 사용자는 --init-admin으로 등록한다. CI는 동일한 등록 함수를 한 번만 호출한다.
+          # 단기 비밀번호는 이미지와 상시 실행 컨테이너에 주입하지 않는다.
+          docker compose run --rm -T -e IS_CI_PASS --entrypoint python monitor - <<'PY'
+          import os
+          from pathlib import Path
+          from app.auth import Accounts, Credentials
+          from app.scenarios import catalog
+          from app.store import Ledger
+
+          assert os.geteuid() == 10001
+          for f in ("app/unlisted.py", "web/unlisted.js", "data/diagnosis/unlisted.json", "local", ".git"):
+              assert not Path(f).exists(), f
+          assert Path("web/ops.js").is_file() and Path("data/knowledge/manual.json").is_file()
+          users = Accounts(Ledger(Path("/state/history.sqlite3"), catalog()))
+          assert users.empty()
+          users.add(Credentials(username="fixture", password=os.environ["IS_CI_PASS"]), code=users.setup_code)
+          print("OK | non-root image, allowlisted files, initial account")
+          PY
+
+      - name: Verify HTTPS login and state across container replacement
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/check_scope.py" <<'PY'
+          import http.client, json, os, ssl, sys
+          from http.cookies import SimpleCookie
+
+          trust = ssl.create_default_context(cafile="local/tls/server.crt")
+          headers = {"Content-Type": "application/json", "Origin": "https://localhost:8443"}
+
+          def call(path, expected=200, data=None):
+              # 각 연결에서 인증서·이름 검증을 유지한다. 응답 본문은 로그로 출력하지 않는다.
+              conn = http.client.HTTPSConnection("localhost", 8443, context=trust, timeout=8)
+              try:
+                  body = None if data is None else json.dumps(data).encode("utf8")
+                  conn.request("GET" if data is None else "POST", path, body, headers=headers)
+                  response = conn.getresponse()
+                  assert response.status == expected, (path, response.status)
+                  if path == "/api/login":
+                      cookie = SimpleCookie(response.getheader("Set-Cookie"))["__Host-InfraScope"]
+                      assert cookie["secure"] and cookie["httponly"]
+                      headers["Cookie"] = cookie.key + "=" + cookie.value
+                  return json.load(response)
+              finally:
+                  conn.close()
+
+          assert call("/ready")["ready"] is True
+          call("/api/live", 401)
+          call("/api/login", data={"username": "fixture", "password": os.environ["IS_CI_PASS"]})
+          assert call("/api/session")["role"] == "admin"
+          assert call("/api/live")["model_ready"] is True
+          assert call("/api/ops")["storage"] == "SQLite"
+          info = call("/api/catalog")
+          headers["X-Infra-CSRF"] = info["csrf"]
+          run = "/api/runs/" + info["runs"][0]["id"]
+          if sys.argv[1] == "first":
+              assert call(run)["version"] == 0
+              call(run + "/notes", 201, {"action": "memo", "frame": 0, "version": 0, "body": "persistent"})
+          restored = call(run)
+          assert restored["version"] == 1 and restored["notes"][0]["body"] == "persistent"
+          print("OK | HTTPS ready, secure login and saved record |", sys.argv[1])
+          PY
+          docker compose up -d --wait --wait-timeout 100 monitor
+          test "$(docker compose port monitor 8443)" = '127.0.0.1:8443'
+          python3 "$RUNNER_TEMP/check_scope.py" first
+          before=$(docker compose ps -q monitor)
+          # 프로세스만 재시작하면 컨테이너의 임시 변경분도 남는다. 교체 후 계정과 메모를 재검증한다.
+          docker compose up -d --force-recreate --wait --wait-timeout 100 monitor
+          test "$before" != "$(docker compose ps -q monitor)"
+          python3 "$RUNNER_TEMP/check_scope.py" replaced
+
+      - name: Remove only this job's disposable Compose project
+        if: always()
+        shell: bash
+        run: docker compose down --volumes

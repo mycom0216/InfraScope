@@ -29,6 +29,11 @@ jobs:
         run: python -m pytest -q
       - name: Reproduce the offline model and held-out scores
         run: python tools/train_diagnosis.py --check
+      - name: Compare anomaly models on identical labels
+        run: python tools/evaluate_intelligence.py --check
+      - name: Build the Windows service host without registration
+        if: runner.os == 'Windows'
+        run: ./deploy/windows/Build-Service.ps1 -Destination ./tmp/scm
       - name: Check local prerequisites
         run: python launcher.py --check --db tmp/probe.sqlite3
       - name: Check HTTPS login and single collector lock
@@ -40,6 +45,7 @@ jobs:
           node --check web/print.js
           node --check web/ai.js
           node --check web/live.js
+          node --check web/ops.js
           node --check web/login.js
       # 실제 예측 API 재실험은 docs/wms-lab.md에 따라 별도 환경에서 한다.
       # 이 작업은 동봉한 관측을 열고 두 브라우저 창에서 동시 저장을 검사한다.

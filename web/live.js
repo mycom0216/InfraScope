@@ -2,7 +2,7 @@
 /* 관제 자료의 시각은 서버가 보낸 UTC epoch 초다. 시계 표시만 접속 PC의 현지 시간으로 바꾼다.
  * 모든 수집값은 textContent로 넣으며 대상 주소와 인증 토큰을 브라우저 저장소에 쓰지 않는다. */
 const $ = id => document.getElementById(id);
-const stateNames = {ok:'정상',warn:'주의',fail:'실패',unknown:'미확인'};
+const stateNames = {ok:'정상',warn:'주의',fail:'실패',unknown:'미확인',maintenance:'계획 점검'};
 const roleNames = {viewer:'조회자',operator:'운영자',admin:'관리자'};
 const errors = {timeout:'시간 초과',refused:'연결 거부',dns_failed:'DNS 실패',tls_failed:'TLS 실패',
   tcp_failed:'연결 실패',unavailable:'자료 없음',http_error:'기대값 불일치'};
@@ -115,7 +115,7 @@ function drawTargets(data) {
     row.type='button';row.dataset.target=t.key;
     row.setAttribute('aria-pressed',String(t.key===selected));
     title.append(el('strong','',t.name),el('small','',t.kind.toUpperCase()+' · '+stamp(t.at)));
-    row.append(title,pill(p.state,p.slow?'응답 지연':null),el('span','',measurement(p)),trend(t.history,true),
+    row.append(title,pill(p.state,p.slow && p.state!=='maintenance'?stateNames[p.state]+' · 지연':null),el('span','',measurement(p)),trend(t.history,true),
       el('span','ms',p.ms==null?'—':p.ms+' ms'));
     row.onclick=()=>{selected=t.key; drawTargets(lastLive);};
     list.append(row);
@@ -300,6 +300,7 @@ async function start(){
   if(!session.authenticated){location.replace('/login');return;}
   $('profile').textContent=session.username+' · '+roleNames[session.role];
   $('profile').title='내 비밀번호 변경';
+  $('ops-nav').hidden=session.role==='viewer';
   $('admin-nav').hidden=session.role!=='admin';
   $('logout').onclick=async()=>{try{await api('/api/logout',{});location.replace('/login');}catch(e){notify(e.message);}};
   $('profile').onclick=()=>$('settings').showModal();

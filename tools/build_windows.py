@@ -28,10 +28,14 @@ def main():
         cmd.extend(("--hidden-import",module))
     for module in ("numpy","scipy","sklearn","pandas","matplotlib","playwright","pytest"):
         cmd.extend(("--exclude-module",module))
+    # SNMP는 실행 시 OID 모듈을 찾고 PostgreSQL은 운영체제별 바이너리를 사용한다.
+    for module in ("pysnmp","psycopg","psycopg_binary"):
+        cmd.extend(("--collect-all",module))
     # 웹 파일과 공개한 실습 관측만 포함한다. 별도 실행하는 WmsCore 서버는 포함하지 않는다.
     for filename in ("web/index.html","web/app.js","web/print.js","web/style.css","data/wms-capture.json",
                      "web/live.html","web/live.css","web/live.js","web/login.html","web/login.js",
-                     "web/ai.js","web/ai.css","data/diagnosis/model.json"):
+                     "web/ai.js","web/ai.css","web/ops.html","web/ops.js","web/ops.css",
+                     "data/knowledge/manual.json","data/diagnosis/model.json"):
         item = ROOT / filename
         cmd.extend(("--add-data", f"{item}:{item.parent.relative_to(ROOT).as_posix()}"))
     subprocess.run(cmd+[str(ROOT / "launcher.py")],cwd=ROOT,check=True)

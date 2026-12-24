@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
+from datetime import datetime, timedelta
 from pathlib import Path
 import queue
 import json
@@ -135,10 +136,58 @@ def check_live(page, screenshots):
             (screenshots/(name+".png")).write_bytes(page.screenshot(full_page=True))
     page.locator("#alarms button").click()
     expect(page.locator("#alarms")).to_contain_text("monitor 접수")
+    check_ops(page,screenshots)
     page.locator('nav a[href="#kube"]').click()
     expect(page.locator("#workloads")).to_contain_text("연결 꺼짐")
     page.locator("#admin-nav").click()
     expect(page.locator("#members")).to_contain_text("monitor")
+
+
+def check_ops(page, screenshots):
+    """실측 경보를 사용해 처리 이력, 지도, AI, 보고서와 예약·취소를 실제 UI에서 확인한다."""
+    page.locator("#ops-nav").click()
+    expect(page.locator("#history")).to_contain_text("경보 접수")
+    if screenshots:
+        (screenshots/"ops.png").write_bytes(page.screenshot(full_page=True))
+    page.locator("#edit [name=severity]").select_option("Minor")
+    page.locator("#edit [name=detail]").fill("발주 응답 코드 재확인")
+    page.locator("#edit button").click()
+    expect(page.locator("#history")).to_contain_text("발주 응답 코드 재확인")
+    page.locator('a[href="#network"]').click()
+    expect(page.locator(".edge")).to_have_count(2)
+    expect(page.locator("#nodes .node")).to_have_count(3)
+    if screenshots:
+        (screenshots/"network.png").write_bytes(page.screenshot(full_page=True))
+    page.locator('a[href="#analysis"]').click()
+    page.locator("#query").fill("HTTP 502")
+    page.locator("#ask button").click()
+    expect(page.locator("#manual")).to_contain_text("manual.json")
+    if screenshots:
+        (screenshots/"analysis.png").write_bytes(page.screenshot(full_page=True))
+    page.locator('a[href="#reports"]').click()
+    expect(page.locator("#report")).to_contain_text("발주 API 실습")
+    page.locator("#period").select_option("period=weekly")
+    expect(page.locator("#report")).to_contain_text("주간")
+    # Unix 초 변환은 브라우저의 현지 시각과 일치시킨다. 장비 자체 시각은 바꾸지 않는다.
+    page.locator('a[href="#windows"]').click()
+    now = datetime.now()
+    for name,minutes in [("starts",5),("ends",60)]:
+        page.locator(f"#schedule [name={name}]").fill((now+timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M"))
+    page.locator("#schedule [name=detail]").fill("테스트 계획 점검")
+    page.locator("#schedule button").click()
+    expect(page.locator("#plans")).to_contain_text("테스트 계획 점검")
+    # 점검 취소 확인을 한 번만 승인한다. 테스트에서 직접 생성한 예약만 있다.
+    page.once("dialog",lambda dialog:dialog.accept())
+    page.locator("#plans button").click()
+    expect(page.locator("#plans")).to_contain_text("점검이 없습니다")
+    page.set_viewport_size({"width":320,"height":900})
+    for tab in ("tickets","network","analysis","windows","reports"):
+        page.locator(f'a[href="#{tab}"]').click()
+        expect(page.locator("#"+tab)).to_be_visible()
+        assert page.evaluate("document.body.scrollWidth<=innerWidth"),tab
+    page.set_viewport_size({"width":1440,"height":930})
+    page.locator('a.brand').click()
+    expect(page.locator("#targets button")).to_have_count(3)
 
 
 def check_layout(page: Page, destination: Path | None):
@@ -202,7 +251,9 @@ def run(browser: Browser, db: Path, screenshots: Path | None):
     """재생, 메모 충돌, 보고서 공개 범위와 재시작 뒤 기록 보존을 한 흐름에서 검증한다."""
     errors = []
     marker = "<em>내부 점검용 메모</em>"
-    with fixture(db, 3 if screenshots else 0) as path, launch(db,"--targets",str(path),"--interval","2") as (url,code):
+    cfg=db.with_name("policy.json")
+    cfg.write_text(json.dumps(dict(edges=[["주문 API 실습","발주 API 실습"],["주문 API 실습","로컬 TCP 실습"]])),encoding="utf-8")
+    with fixture(db, 3 if screenshots else 0) as path, launch(db,"--targets",str(path),"--interval","2","--operations",str(cfg)) as (url,code):
         page = open_dashboard(browser,url,errors,code)
         check_live(page,screenshots)
         # 생성된 조회자에게는 화면과 직접 API 호출 모두에서 내부 보고서가 차단돼야 한다.
@@ -217,6 +268,7 @@ def run(browser: Browser, db: Path, screenshots: Path | None):
         expect(viewer.locator("#technical")).to_be_hidden()
         expect(viewer.locator("#notes")).to_be_hidden()
         assert viewer.request.get(url+"/api/admin/users").status==403
+        assert viewer.request.get(url+"/api/ops").status==403
         # 조회 전용 계정을 정지한 뒤 이미 열려 있던 별도 세션까지 폐기됐는지 검증한다.
         # 확인 대화상자는 이 테스트가 생성한 viewer를 변경할 때 한 번만 수락한다.
         page.once("dialog", lambda dialog: dialog.accept())
@@ -278,7 +330,7 @@ def main():
             run(browser, Path(tmp) / "browser.sqlite3", args.screenshots)
         finally:
             browser.close()
-    print("OK | login, monitor, ack, RBAC, AI, timeline, responsive map, conflict, reports, read-only restart")
+    print("OK | ticket history, topology, manual, weekly, maintenance, login, monitor, ack, RBAC, AI, timeline, responsive map, conflict, reports, read-only restart")
 
 
 if __name__ == "__main__":

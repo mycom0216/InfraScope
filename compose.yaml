@@ -1,0 +1,50 @@
+services:
+  monitor:
+    build:
+      context: .
+    # 기본 CMD는 Dockerfile에서 지정한다. --init-admin은 일회성 실행에서만 덮어쓴다.
+    ports:
+      - "127.0.0.1:8443:8443"
+    volumes:
+      - type: volume
+        source: history
+        target: /state
+      - type: bind
+        source: ./local/tls
+        target: /tls
+        read_only: true
+        bind:
+          create_host_path: false
+    # 상태와 임시 디렉터리 이외의 파일은 읽기 전용이다. 호스트 도커 소켓은 공유하지 않는다.
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      # 인증서의 서명과 DNS 이름을 검사한 HTTPS 요청을 사용한다.
+      # /ready는 프로세스와 수집 루프·저장소 상태를 확인한다. 개별 장비 장애와 구분한다.
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import http.client,json,ssl,sys;
+          ctx=ssl.create_default_context(cafile='/tls/server.crt');
+          client=http.client.HTTPSConnection('localhost',8443,context=ctx,timeout=4);
+          client.request('GET','/ready');
+          response=client.getresponse();
+          sys.exit(0 if response.status==200 and json.load(response).get('ready') is True else 1)
+      interval: 15s
+      timeout: 6s
+      retries: 4
+      start_period: 15s
+
+volumes:
+  # 컨테이너를 새로 만들어도 동일한 Compose 프로젝트의 계정과 운영 이력을 유지한다.
+  history:

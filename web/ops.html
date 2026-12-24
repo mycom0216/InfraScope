@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InfraScope · 운영센터</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="/static/live.css"><link rel="stylesheet" href="/static/ops.css">
+<script defer src="/static/ops.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <a class="brand" href="/"><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#123737"/><path d="M7 13l11-6 11 6-11 6z" fill="#8be5c5"/><path d="M7 19l11 6 11-6M7 24.5l11 6 11-6" stroke="white" stroke-width="2.2" fill="none"/></svg>InfraScope</a>
+  <nav aria-label="주요 화면"><a href="/">실시간 관제</a><a href="/ops" aria-current="page">운영센터</a><a href="/#kube">Kubernetes</a><a href="/replay">장애 재생</a><a id="admin" href="/#accounts" hidden>계정 관리</a></nav>
+  <div class="row user"><span id="profile"></span><button id="logout">로그아웃</button></div>
+</div></header>
+<main class="wrap">
+  <div class="heading">
+    <div><div class="eyebrow">OPERATIONS</div><h1>운영센터</h1></div>
+    <div class="row"><span id="stamp" class="secondary"></span><button id="refresh">새로고침</button></div>
+  </div>
+  <div id="notice" role="alert" hidden></div>
+  <div class="metrics" id="stats"></div>
+  <nav id="pages" aria-label="운영 도구">
+    <a href="#tickets">장애 티켓</a><a href="#network">인프라 지도</a><a href="#analysis">AI 분석</a>
+    <a href="#windows">계획 점검</a><a href="#reports">운영 보고서</a>
+  </nav>
+  <!-- 목록과 버전을 함께 저장한다. 다른 운영자의 수정으로 화면이 뒤처지면 서버가 409를 보낸다. -->
+  <section id="tickets" class="workspace split" hidden>
+    <div class="stack">
+      <section class="panel"><div class="flex"><h2>장애 처리 목록</h2>
+        <select id="filter" aria-label="티켓 필터"><option value="active">미완료</option><option value="all">전체</option><option value="closed">완료 · 보관</option></select>
+      </div><div id="queue"></div></section>
+      <section class="panel"><h2>알림 전송 현황</h2><div id="channels"></div></section>
+    </div>
+    <section class="panel"><h2>처리 이력</h2><div id="history"></div>
+      <form id="edit" method="post" hidden>
+        <div class="pair">
+          <label>장애 등급<select name="severity"><option>Critical</option><option>Major</option><option>Minor</option></select></label>
+          <label>처리 상태<select name="status"><option value="working">내가 처리 중</option><option value="done">조치 완료</option><option value="archived">대상 제외 · 보관</option></select></label>
+        </div>
+        <label>조치 내용<input name="detail" required maxlength="400" placeholder="확인한 사실과 다음 조치"></label>
+        <button class="primary">처리 이력 저장</button>
+      </form>
+    </section>
+  </section>
+  <!-- 지도는 운영자가 명시한 연결을 그린다. 등록되지 않은 의존관계를 자동 추정하지 않는다. -->
+  <section id="network" class="workspace stack" hidden>
+    <div class="panel"><div class="flex"><h2>서비스 의존관계</h2><small>호출자 → 의존 대상</small></div><div id="edges"></div></div>
+    <div id="nodes"></div>
+  </section>
+  <section id="analysis" class="workspace split" hidden>
+    <div class="stack">
+      <section class="panel"><div class="flex"><h2>자원 추세</h2><select id="source" aria-label="분석 호스트"></select></div>
+        <div id="series"></div><div id="scores"></div></section>
+      <section class="panel"><h2>Syslog 원인 후보</h2><div id="logs"></div></section>
+    </div>
+    <div class="stack">
+      <section class="panel"><h2>운영 매뉴얼 검색</h2>
+        <form id="ask" class="search"><input id="query" aria-label="검색어" maxlength="160" placeholder="예) HTTP 502 또는 디스크 부족"><button class="primary">검색</button></form>
+        <div id="manual"></div></section>
+      <section class="panel"><h2>유사 장애 이력</h2><div id="similar"></div></section>
+    </div>
+  </section>
+  <section id="windows" class="workspace split" hidden>
+    <div class="panel"><h2>진행 · 예정된 점검</h2><div id="plans"></div></div>
+    <div class="panel"><h2>점검 예약</h2>
+      <form id="schedule" method="post">
+        <label>점검 대상<select name="target" required></select></label>
+        <label>시작 시각<input type="datetime-local" name="starts" required></label>
+        <label>종료 시각<input type="datetime-local" name="ends" required></label>
+        <label>작업 사유<input name="detail" required maxlength="400" placeholder="정기 점검 또는 배포 작업"></label>
+        <button class="primary">점검 등록</button>
+      </form>
+      <p class="hint secondary">브라우저의 현지 시간 기준입니다. 점검 중에도 측정은 계속하며 장애 생성·복구와 SLA 계산에서 제외합니다.</p>
+    </div>
+  </section>
+  <section id="reports" class="workspace panel" hidden>
+    <div class="flex"><h2>가용률과 장애 복구</h2><div class="row">
+      <select id="period" aria-label="보고서 기간"></select><button id="print">인쇄 · PDF</button><button id="download">JSON 저장</button>
+    </div></div>
+    <div id="report"></div>
+    <p class="hint secondary">UTC 기준 · 점검을 제외한 유효 측정 중 정상과 주의의 비율입니다. 미관측 시간은 추정하지 않습니다. MTTR은 기간 내 발생·복구된 사건의 평균 복구 시간이며 MTBF는 같은 대상의 복구부터 다음 장애 발생까지의 평균 간격입니다.</p>
+  </section>
+  <footer class="secondary" id="health"></footer>
+</main></body></html>

@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "mode": "wms-live",
+  "commit": "ee421bd9418fd137366d8c944e56961e2257d5d8",
+  "captured_at": "2026-12-24T07:08:52.516+00:00",
+  "frames": [
+    {
+      "phase": "baseline",
+      "t": 503,
+      "health": 200,
+      "forecast": 200,
+      "ai": "ok",
+      "stock": null,
+      "control": null
+    },
+    {
+      "phase": "denied",
+      "t": 521,
+      "health": 200,
+      "forecast": 401,
+      "ai": "ok",
+      "stock": null,
+      "control": null
+    },
+    {
+      "phase": "short",
+      "t": 915,
+      "health": 200,
+      "forecast": 422,
+      "ai": "ok",
+      "stock": null,
+      "control": 200
+    },
+    {
+      "phase": "down",
+      "t": 9608,
+      "health": 200,
+      "forecast": 503,
+      "ai": "refused",
+      "stock": {
+        "inbound": 10,
+        "shipped": 3,
+        "balance": 7
+      },
+      "control": null
+    },
+    {
+      "phase": "recovery",
+      "t": 12185,
+      "health": 200,
+      "forecast": 200,
+      "ai": "ok",
+      "stock": null,
+      "control": null
+    },
+    {
+      "phase": "recovery",
+      "t": 12518,
+      "health": 200,
+      "forecast": 200,
+      "ai": "ok",
+      "stock": null,
+      "control": null
+    },
+    {
+      "phase": "recovery",
+      "t": 12848,
+      "health": 200,
+      "forecast": 200,
+      "ai": "ok",
+      "stock": null,
+      "control": null
+    }
+  ]
+}

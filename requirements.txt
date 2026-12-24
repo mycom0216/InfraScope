@@ -1,0 +1,4 @@
+# 웹 API와 입력 검증에 필요한 실행 패키지이다. SQLite는 Python 표준 라이브러리다.
+fastapi==0.168.4
+pydantic==2.14.4
+uvicorn==0.58.0

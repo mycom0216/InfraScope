@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>InfraScope · 장애 영향 분석</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip" href="#analysis">분석으로 건너뛰기</a>
+  <header class="topbar">
+    <div class="wrap top-row">
+      <a class="brand" href="#top" aria-label="InfraScope 처음으로">
+        <!-- 두 겹의 계층과 아래쪽 상태선을 조합한 제품 표식 -->
+        <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+          <rect width="36" height="36" rx="10" fill="#123737"/>
+          <path d="M7 13l11-6 11 6-11 6z" fill="#8be5c5"/>
+          <path d="M7 19l11 6 11-6M7 24.5l11 6 11-6" stroke="#f8fffd" stroke-width="2.2" fill="none" stroke-linejoin="round"/>
+        </svg>
+        InfraScope
+      </a>
+      <nav aria-label="페이지 내 이동">
+        <a href="#analysis" aria-current="location">영향 분석</a>
+        <a href="#evidence">점검 근거</a>
+        <a href="#notes">작업 기록</a>
+      </nav>
+      <div class="reports" hidden>
+        <a class="button muted" id="customer" aria-label="고객용 보고서 새 창" target="_blank" rel="noopener noreferrer">
+          <span data-icon="document"></span>고객용<span class="suffix"> 보고서</span>
+        </a>
+        <a class="button dark" id="technical" aria-label="기술자용 보고서 새 창" target="_blank" rel="noopener noreferrer">
+          <span data-icon="external"></span>기술자용<span class="suffix"> 보고서</span>
+        </a>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <noscript>이 화면에서 점검 기록을 조회하려면 브라우저에서 JavaScript를 사용하도록 설정하세요.</noscript>
+    <div class="notice" id="problem" hidden role="alert">
+      <span id="problem-text"></span>
+      <button class="button" id="retry" type="button">다시 시도</button>
+    </div>
+    <div class="intro" id="analysis">
+      <div class="intro-title">
+        <div class="kicker"><span class="tiny-square"></span>WMSCORE<span class="separator">/</span>REPLAY</div>
+        <h1>장애 영향 분석</h1>
+      </div>
+      <div class="run-selector" hidden>
+        <label for="run" class="text-label">분석할 기록</label>
+        <div class="select-wrap">
+          <span data-icon="history"></span>
+          <select id="run" aria-describedby="source"></select>
+          <span data-icon="down"></span>
+        </div>
+      </div>
+    </div>
+    <p id="loading" role="status">점검 기록을 불러오는 중입니다.</p>
+    <div id="dashboard" hidden>
+      <section class="replay" aria-label="선택 시점의 영향과 근거">
+        <div class="top-grid">
+          <div class="panel map-panel">
+            <div class="panel-title">
+              <h2><span data-icon="map"></span>서비스 의존관계</h2>
+              <span id="source"></span>
+            </div>
+            <!-- 노드는 키보드로 탐색할 수 있는 일반 버튼이다. 연결선만 SVG로 덧그린다. -->
+            <div class="map" id="map">
+              <svg id="paths" width="100%" height="100%" aria-hidden="true"></svg>
+              <div class="nodes"></div>
+            </div>
+            <div class="map-foot" id="selection" aria-live="polite"></div>
+          </div>
+          <article class="panel verdict" id="verdict" aria-live="polite" aria-atomic="true">
+            <div class="verdict-header">
+              <span id="status"></span>
+              <span id="group"></span>
+            </div>
+            <h2 id="headline"></h2>
+            <p id="detail"></p>
+            <div class="next">
+              <h3><span data-icon="arrow"></span>다음 조치</h3>
+              <p id="next"></p>
+            </div>
+            <span id="streak" class="small"></span>
+          </article>
+        </div>
+
+        <!-- 시간값은 서버가 보낸 경과 밀리초다. 눈금은 시간 간격이 아니라 관측 순서다. -->
+        <section class="panel timeline" id="timeline" aria-labelledby="timeline-heading">
+          <div class="timeline-title">
+            <h2 id="timeline-heading"><span data-icon="clock"></span>장애 타임라인</h2>
+            <div class="controls">
+              <button class="small-btn" id="back" type="button" aria-label="이전 관측"><span data-icon="prev"></span></button>
+              <button id="play" class="small-btn play" type="button" aria-label="순서대로 재생"><span data-icon="play"></span></button>
+              <button class="small-btn" id="forward" type="button" aria-label="다음 관측"><span data-icon="next"></span></button>
+            </div>
+            <div class="step"><span id="step"></span><span id="elapsed"></span></div>
+          </div>
+          <div class="seek">
+            <input type="range" id="range" aria-label="관측 순서" step="1" min="0" max="0" value="0">
+            <div id="ticks" aria-label="시점 바로가기"></div>
+          </div>
+          <div class="scenario">
+            <span id="frame-name"></span>
+            <span id="summary"></span>
+            <time id="captured"></time>
+          </div>
+        </section>
+      </section>
+
+      <div class="lower">
+        <section class="panel evidence" id="evidence" aria-labelledby="evidence-heading">
+          <div class="panel-title">
+            <h2 id="evidence-heading"><span data-icon="checkList"></span>점검 근거</h2>
+            <span id="evidence-count" class="small"></span>
+          </div>
+          <table>
+            <caption class="sr-only">선택한 시점의 점검별 관측값, 상태와 설명</caption>
+            <thead><tr><th scope="col">점검 항목</th><th scope="col">관측값</th><th scope="col">판정</th><th scope="col">근거와 한계</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </section>
+        <section class="panel notes" id="notes" aria-labelledby="notes-heading">
+          <div class="panel-title">
+            <h2 id="notes-heading"><span data-icon="note"></span>작업 기록</h2>
+            <span class="small" id="note-count"></span>
+          </div>
+          <form id="note-form" hidden>
+            <div class="note-meta">
+              <label class="sr-only" for="action">기록 유형</label>
+              <div class="select-wrap">
+                <select id="action">
+                  <option value="memo">메모</option>
+                  <option value="ack">접수 확인</option>
+                  <option value="handover">인수인계</option>
+                </select>
+                <span data-icon="down"></span>
+              </div>
+              <span class="small" id="target-step"></span>
+            </div>
+            <label class="sr-only" for="note-body">작업 기록 내용</label>
+            <textarea id="note-body" placeholder="확인한 근거와 조치 내용을 기록하세요." maxlength="500" required rows="3" aria-describedby="note-hint"></textarea>
+            <div class="note-bottom">
+              <span class="small" id="note-hint">비밀번호와 개인정보는 제외하세요.</span>
+              <button class="button dark" id="save" type="submit" disabled>저장</button>
+            </div>
+          </form>
+          <div class="save-result" role="status" hidden></div>
+          <ol id="history" aria-label="이 기록에 남긴 메모"></ol>
+        </section>
+      </div>
+      <footer>
+        <span>InfraScope <span class="separator">/</span> WmsCore</span>
+        <span>저장된 관측을 순서대로 재생합니다. 현재 서비스 상태와 다를 수 있습니다.</span>
+      </footer>
+    </div>
+  </main>
+</body>
+</html>

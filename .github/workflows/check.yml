@@ -1,0 +1,42 @@
+name: InfraScope checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Test on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - name: Validate inputs, replay, reports and write conflicts
+        run: python -m pytest -q
+      - name: Check local prerequisites
+        run: python launcher.py --check --db tmp/probe.sqlite3
+      - name: Validate browser scripts
+        run: |
+          node --check web/app.js
+          node --check web/print.js
+      # 실제 예측 API 재실험은 docs/wms-lab.md에 따라 별도 환경에서 한다.
+      # 이 작업은 동봉한 관측을 열고 두 브라우저 창에서 동시 저장을 검사한다.
+      - name: Check dashboard, reports, read-only mode and responsive layouts
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install playwright==1.66.1
+          python tools/browser_check.py --channel chrome

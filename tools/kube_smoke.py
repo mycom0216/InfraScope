@@ -80,10 +80,14 @@ async def check_api(reader: KubeClient, expected: dict) -> None:
                     require(diagnosis["status"] == "abstain" and not diagnosis["candidates"],
                             "정상 Pod에 잘못된 원인 후보 표시")
             deployment = next(d for d in current["deployments"] if d["name"] == "unscheduled")
+            # 갱신 대기 중인 복제본 부족은 일시적일 수 있다. 실제 배포 기한을 넘긴
+            # 상태에서만 후보가 붙어야 하므로 컨트롤러의 실패와 사용자 API를 모두 대조한다.
+            require(deployment["rollout"] == "deadline" and deployment["available"] == 0,
+                    "배포 기한 초과와 가용 수 전달 실패")
             require(any(c["key"] == "replicas" for c in deployment["diagnosis"]["candidates"]),
                     "가용 복제본 부족 진단 실패")
             print("OK | authenticated /api/kubernetes | viewer 200, anonymous 401, admin route 403")
-            print("OK | AI evidence | scheduling linked, healthy pod abstains, replicas candidate")
+            print("OK | AI evidence | scheduling linked, healthy pod abstains, deadline exceeded, replicas candidate")
 
 
 def check() -> None:
@@ -100,6 +104,7 @@ def check() -> None:
         deployments = {row["name"]: row for row in result["deployments"]}
         if (deployments.get("sample", {}).get("state") == "ok" and
                 deployments.get("unscheduled", {}).get("state") == "fail" and
+                deployments["unscheduled"].get("rollout") == "deadline" and
                 any("Unschedulable" in pod["reasons"] for pod in result["pods"])):
             break
         require(time.monotonic() < deadline, "정상 및 예약 불가 워크로드를 함께 확인하지 못했습니다.")

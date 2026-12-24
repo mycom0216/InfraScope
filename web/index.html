@@ -7,13 +7,15 @@
   <title>InfraScope · 장애 영향 분석</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/ai.css">
+  <script src="/static/ai.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
 <body id="top">
   <a class="skip" href="#analysis">분석으로 건너뛰기</a>
   <header class="topbar">
     <div class="wrap top-row">
-      <a class="brand" href="#top" aria-label="InfraScope 처음으로">
+      <a class="brand" href="/" aria-label="실시간 관제 화면으로">
         <!-- 두 겹의 계층과 아래쪽 상태선을 조합한 제품 표식 -->
         <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
           <rect width="36" height="36" rx="10" fill="#123737"/>
@@ -23,7 +25,7 @@
         InfraScope
       </a>
       <nav aria-label="페이지 내 이동">
-        <a href="#analysis" aria-current="location">영향 분석</a>
+        <a href="/">실시간 관제</a>
         <a href="#evidence">점검 근거</a>
         <a href="#notes">작업 기록</a>
       </nav>
@@ -111,6 +113,7 @@
         </section>
       </section>
 
+      <section id="replay-ai" class="panel ai-box" aria-label="시점별 AI 원인 후보"></section>
       <div class="lower">
         <section class="panel evidence" id="evidence" aria-labelledby="evidence-heading">
           <div class="panel-title">

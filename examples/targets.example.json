@@ -1,0 +1,4 @@
+[
+  {"name":"로컬 API","kind":"http","url":"http://127.0.0.1:8040/health","expected":200,"slow_ms":800},
+  {"name":"로컬 TCP","kind":"tcp","host":"127.0.0.1","port":8040,"slow_ms":800}
+]

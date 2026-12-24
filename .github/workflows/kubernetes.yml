@@ -18,6 +18,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
+      - name: Install app and ASGI test client
+        run: python -m pip install -r requirements-dev.txt
       - name: Create isolated cluster and fixtures
         shell: bash
         run: |
@@ -55,7 +57,7 @@ jobs:
              contexts:[{name:"infrascope-ci-reader",context:{cluster:"kind",user:"reader"}}],
              "current-context":"infrascope-ci-reader"}' > "$RUNNER_TEMP/is-reader.json"
 
-      - name: Test read-only scope and mixed workload states
+      - name: Test reader scope, authenticated API and diagnostic evidence
         shell: bash
         run: |
           set -euo pipefail

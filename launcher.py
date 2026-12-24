@@ -1,7 +1,10 @@
-"""InfraScope를 현재 PC에서만 실행하고 준비된 주소를 기본 브라우저에 한 번 연다."""
+"""InfraScope 실행기. 기본은 로컬, 외부 공유는 명시한 TLS 인증서와 계정이 필요하다."""
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager, nullcontext
+import getpass
+import ipaddress
 import os
 from pathlib import Path
 import socket
@@ -12,13 +15,17 @@ import threading
 import webbrowser
 
 import uvicorn
+from fastapi import HTTPException
 
 from app.main import create_app
+from app.live import SelfTarget, load_targets, check_host
+from app.kube import KubeClient
+from app.auth import Accounts, Credentials
 from app.scenarios import ROOT, catalog
 from app.store import Ledger
 
 
-# IPv4 루프백을 고정한다. 실행 옵션으로 외부 네트워크에 서버를 공개할 수 없다.
+# 옵션 없는 실행은 브라우저와 서버 모두 루프백을 사용한다.
 HOST = "127.0.0.1"
 
 
@@ -43,6 +50,26 @@ def _open_browser(url: str) -> None:
     print("Browser unavailable. Open the address above manually.", file=sys.stderr, flush=True)
 
 
+@contextmanager
+def single_collector(db_path: Path):
+    """같은 DB에 수집기가 두 번 떠서 복구 횟수를 중복 집계하지 않도록 한다."""
+    db_path.parent.mkdir(parents=True,exist_ok=True)
+    # 파일 존재 여부 대신 운영체제 잠금을 사용한다. 비정상 종료해도 파일 핸들이
+    # 닫히면 잠금은 풀린다. 대기 중인 프로세스와의 경합을 피하려고 파일은 남긴다.
+    with db_path.with_name(db_path.name+".lock").open("a+b") as handle:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(),msvcrt.LK_NBLCK,1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(),fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise ValueError("DB lock unavailable. 실행 중인 InfraScope와 폴더 권한을 확인하세요.") from exc
+        yield
+
+
 class LocalServer(uvicorn.Server):
     """Uvicorn이 애플리케이션 초기화와 요청 수신 준비를 마친 시점에 주소를 알린다."""
 
@@ -58,7 +85,7 @@ class LocalServer(uvicorn.Server):
         if self.should_exit or not self.started or self._announced:
             return
         self._announced = True
-        url = f"http://{HOST}:{self.config.port}"
+        url = getattr(self,"address",f"http://{HOST}:{self.config.port}")
         print(f"InfraScope ready at {url}", flush=True)
         print("Press Ctrl+C to stop.", flush=True)
         if self._open_browser:
@@ -68,36 +95,98 @@ class LocalServer(uvicorn.Server):
 
 
 def main(argv: list[str] | None = None) -> int:
-    """로컬로만 바인딩하며 --check를 쓰면 실제 사용자 메모에 접근하지 않는다."""
-    parser = argparse.ArgumentParser(description="Run InfraScope on this computer only.")
+    """유효한 설정을 확인한 뒤에만 수집기와 웹 서버를 시작한다."""
+    parser = argparse.ArgumentParser(description="Run InfraScope locally or serve a team over explicit HTTPS.")
     parser.add_argument("--port", type=int, default=0, help="TCP port (0 selects a free port).")
     parser.add_argument("--no-browser", action="store_true", help="Print the URL without opening it.")
     parser.add_argument("--db", type=Path, metavar="PATH", help="SQLite file for review history.")
-    parser.add_argument("--read-only", action="store_true", help="Disable note submission.")
+    parser.add_argument("--read-only", action="store_true", help="Disable operational changes while allowing account self-service.")
     parser.add_argument("--capture", type=Path, metavar="JSON", help="Additional offline WmsCore capture.")
     parser.add_argument("--check", action="store_true", help="Check files, DB capability and port, then exit.")
+    parser.add_argument("--init-admin",action="store_true",help="Create the first admin interactively, then exit.")
+    parser.add_argument("--targets",type=Path,help="Local JSON file of explicitly authorized health targets.")
+    parser.add_argument("--interval",type=int,default=5,help="Service check interval, 2 to 300 seconds.")
+    parser.add_argument("--kube-context",help="Explicit trusted kubectl context.")
+    parser.add_argument("--kube-namespace",help="One namespace from that context.")
+    parser.add_argument("--bind",default=HOST,help="IPv4 bind address. Other addresses require HTTPS.")
+    parser.add_argument("--server-name",help="HTTPS DNS name or IPv4 address matching the certificate.")
+    parser.add_argument("--tls-cert",type=Path)
+    parser.add_argument("--tls-key",type=Path)
     args = parser.parse_args(argv)
     if not 0 <= args.port <= 65535:
         parser.error("--port must be between 0 and 65535")
 
+    if not 2<=args.interval<=300:
+        parser.error("--interval must be 2..300")
+    if bool(args.kube_context)!=bool(args.kube_namespace):
+        parser.error("Pass --kube-context and --kube-namespace together.")
+    tls = bool(args.tls_key or args.tls_cert or args.server_name or args.bind!=HOST)
+    if tls and not all((args.tls_key,args.tls_cert,args.server_name,args.port)):
+        parser.error("Network mode requires --server-name, --tls-cert, --tls-key and a fixed --port.")
+    if args.init_admin and (args.check or args.read_only or tls):
+        parser.error("--init-admin is a separate local initialization step.")
+
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        ipaddress.IPv4Address(args.bind)
+        db_path = (args.db or default_db_path()).expanduser().resolve()
+        if args.init_admin:
+            # 비밀번호를 명령행 인수나 환경변수로 받지 않아 셸 기록에 넣지 않는다.
+            if not sys.stdin.isatty():
+                raise ValueError("대화형 터미널에서 초기 관리자를 등록하세요.")
+            users = Accounts(Ledger(db_path,catalog()))
+            if not users.empty():
+                raise ValueError("이미 등록된 관리자가 있습니다.")
+            name = input("Admin ID (lowercase, 3-32 characters): ").strip()
+            secret = getpass.getpass("Password (12-128 characters): ")
+            if secret != getpass.getpass("Confirm password: "):
+                raise ValueError("비밀번호가 일치하지 않습니다.")
+            try:
+                entry = Credentials(username=name,password=secret)
+            except ValueError:
+                raise ValueError("아이디 또는 비밀번호 형식을 확인하세요.") from None
+            try:
+                users.add(entry,code=users.setup_code)
+            except HTTPException as exc:
+                # 예약 이름과 동시 초기 등록 충돌은 콘솔에도 이해할 수 있는 사유만 표시한다.
+                raise ValueError(exc.detail) from None
+            print("Admin created.")
+            return 0
+        if tls:
+            import ssl
+            check_host(args.server_name)
+            if ":" in args.server_name:
+                raise ValueError("HTTPS 이름은 DNS 또는 IPv4 주소를 사용하세요.")
+            # 만료·신뢰 여부는 접속하는 클라이언트에서도 확인해야 한다.
+            ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(args.tls_cert,args.tls_key)
+        kube = KubeClient(args.kube_context,args.kube_namespace) if args.kube_context else None
+        # 사전 점검은 임시 DB만 쓰므로 작동 중인 서버의 DB 잠금을 요구하지 않는다.
+        guard = nullcontext() if args.check else single_collector(db_path)
+        with guard, socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
             # Windows에서는 같은 주소와 포트를 다른 프로세스가 공유하지 않도록 한다.
             if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
                 listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             # 0이면 OS가 빈 포트를 배정한다. 소켓을 닫고 다시 열 때 발생할 수 있는
             # 포트 경합을 피하려고 이 소켓 그대로 서버에 넘긴다.
-            listener.bind((HOST, args.port))
+            listener.bind((args.bind, args.port))
             port = listener.getsockname()[1]
 
-            db_path = (args.db or default_db_path()).expanduser().resolve()
+            # 서버는 웹 화면에서 지정한 임의 주소를 조회하지 않는다.
+            targets = load_targets(args.targets) if args.targets else []
+            if not targets and not tls:
+                targets = [SelfTarget(kind="http",name="InfraScope",url=f"http://127.0.0.1:{port}/health")]
+            tls_host = None
+            if tls:
+                tls_host = args.server_name.lower() + (f":{port}" if port!=443 else "")
             if sqlite3.sqlite_version_info < (3, 38, 0):
                 raise ValueError("SQLite 3.38 이상이 필요합니다.")
-            for filename in ("index.html", "app.js", "style.css", "print.js"):
+            for filename in ("index.html", "app.js", "style.css", "print.js", "live.html", "live.css", "live.js", "login.html", "login.js", "ai.js", "ai.css"):
                 if not (ROOT / "web" / filename).is_file():
                     raise ValueError("웹 화면 파일이 누락됐습니다.")
             if not (ROOT / "data" / "wms-capture.json").is_file():
                 raise ValueError("내장 실습 자료가 누락됐습니다.")
+            from app.diagnosis import predict
+            if predict(["forecast_503","ai_refused"])["status"]!="ranked":
+                raise ValueError("원인 후보 모델 파일과 버전을 확인하세요.")
             if args.check:
                 # 기존 DB를 열거나 변경하지 않고 같은 저장 경로에 임시 DB를 만든다.
                 if db_path.exists() and not db_path.is_file():
@@ -106,11 +195,20 @@ def main(argv: list[str] | None = None) -> int:
                 runs = catalog(args.capture)
                 with tempfile.TemporaryDirectory(dir=db_path.parent) as tmp:
                     Ledger(Path(tmp) / "probe.sqlite3", runs)
-                print(f"OK | SQLite {sqlite3.sqlite_version} | {len(runs)} replays | web | port {port} | temp DB")
+                if kube:
+                    result = kube.snapshot()
+                    if result["error"]:
+                        raise ValueError("Kubernetes 점검 실패 · " + result["error"])
+                print(f"OK | SQLite {sqlite3.sqlite_version} | {len(runs)} replays | {len(targets)} targets | AI | web | port {port} | temp DB")
                 return 0
+            api = create_app(db_path,capture=args.capture,read_only=args.read_only,
+                             targets=targets,interval=args.interval,kube=kube,tls_host=tls_host)
+            if api.state.accounts.setup_code:
+                print(f"InfraScope setup code (15 min): {api.state.accounts.setup_code}",flush=True)
             config = uvicorn.Config(
-                create_app(db_path, capture=args.capture, read_only=args.read_only),
-                host=HOST,
+                api, host=args.bind,
+                ssl_keyfile=str(args.tls_key) if tls else None,
+                ssl_certfile=str(args.tls_cert) if tls else None,
                 port=port,
                 loop="asyncio",
                 http="h11",
@@ -122,8 +220,13 @@ def main(argv: list[str] | None = None) -> int:
                 log_level="warning",
             )
             server = LocalServer(config, open_browser=not args.no_browser)
+            if tls_host:
+                server.address = f"https://{tls_host}"
             # 메인 스레드에서 실행해야 Uvicorn이 Ctrl+C를 받아 진행 중인 요청을
             # 정리한 뒤 FastAPI의 종료 처리를 실행할 수 있다.
+            # lifespan에서 수집기가 먼저 시작된다. 첫 자체 점검도 요청 처리 준비까지
+            # 대기할 수 있도록 같은 소켓을 미리 수신 대기 상태로 둔다.
+            listener.listen(128)
             server.run(sockets=[listener])
             return 0 if server.started else 1
     except KeyboardInterrupt:

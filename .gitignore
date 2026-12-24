@@ -5,10 +5,16 @@ __pycache__/
 *.py[cod]
 *.db*
 *.sqlite*
+*.lock
 *.log
 *.key
 *.pem
 *.pfx
+*.crt
+*.p12
+*.kubeconfig
+targets.json
+*.local.json
 *.exe
 *.spec
 *.zip

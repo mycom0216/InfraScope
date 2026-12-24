@@ -13,6 +13,9 @@ import argparse
 from contextlib import contextmanager
 from pathlib import Path
 import queue
+import json
+import secrets
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import re
 import subprocess
 import sys
@@ -22,27 +25,77 @@ import threading
 from playwright.sync_api import Browser, Page, expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
+# 매번 다른 인증 정보를 쓰며 테스트 DB와 함께 폐기한다.
+PASSWORD = secrets.token_urlsafe(24)
+BINARY = None
+
+
+@contextmanager
+def fixture(db, warmup=0):
+    """외부 서비스에 의존하지 않고 이 테스트가 연 루프백에만 3가지 관측을 만든다."""
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            # 문서 캡처에서는 정상 응답과 장애 응답의 전환을 실제 요청으로 보여 준다.
+            if self.path=="/bad":
+                service.bad_count += 1
+            self.send_response(503 if self.path=="/bad" and service.bad_count>warmup else 200)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1",0),Handler) as service:
+        service.bad_count = 0
+        thread = threading.Thread(target=service.serve_forever,daemon=True)
+        thread.start()
+        port=service.server_port
+        url=f"http://127.0.0.1:{port}"
+        path=db.with_name("targets.json")
+        path.write_text(json.dumps([
+            dict(name="주문 API 실습",kind="http",url=url+"/ok"),
+            dict(name="발주 API 실습",kind="http",url=url+"/bad"),
+            dict(name="로컬 TCP 실습",kind="tcp",host="127.0.0.1",port=port),
+        ]),encoding="utf-8")
+        try:
+            yield path
+        finally:
+            service.shutdown()
+            thread.join(3)
+
 
 
 @contextmanager
 def launch(db: Path, *extra: str):
     """빈 포트는 실행기가 직접 점유한다. 기존 인스턴스와 사용자 DB에는 연결하지 않는다."""
-    command = [sys.executable, "-X", "utf8", "launcher.py", "--no-browser",
-               "--port", "0", "--db", str(db), *extra]
+    command = [BINARY] if BINARY else [sys.executable, "-X", "utf8", "launcher.py"]
+    command.extend(["--no-browser", "--port", "0", "--db", str(db), *extra])
     with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, encoding="utf-8") as process:
         try:
             # Windows 파이프에서는 select 대신 데몬 스레드로 시작 메시지를 기다린다.
             # 첫 줄이 오지 않아도 테스트가 무한 대기하지 않도록 종료 시간을 둔다.
             ready = queue.Queue()
-            threading.Thread(target=lambda: ready.put(process.stdout.readline()), daemon=True).start()
-            match = re.fullmatch(r"InfraScope ready at (http://127\.0\.0\.1:\d+)", ready.get(timeout=30).strip())
+            def read():
+                for line in process.stdout:
+                    ready.put(line.strip())
+            threading.Thread(target=read,daemon=True).start()
+            line=ready.get(timeout=40)
+            code=None
+            if line.startswith("InfraScope setup code"):
+                code=line.split(": ",1)[1]
+                line=ready.get(timeout=30)
+            match = re.fullmatch(r"InfraScope ready at (http://127\.0\.0\.1:\d+)", line)
             if not match:
                 raise RuntimeError("실행기의 로컬 준비 주소를 확인하지 못했습니다.")
-            yield match.group(1)
+            yield match.group(1), code
         finally:
             # 이 테스트에서 연 프로세스만 정리한 뒤 호출자가 임시 폴더를 닫는다.
             if process.poll() is None:
-                process.terminate()
+                # Windows에서는 가상환경 실행기와 단일 EXE 모두 자식 프로세스를 띄울 수 있다.
+                # 이 테스트가 만든 PID의 트리까지 종료해야 임시 DB에 쥔 잠금도 풀린다.
+                if sys.platform == "win32":
+                    subprocess.run(["taskkill","/PID",str(process.pid),"/T","/F"],check=True)
+                else:
+                    process.terminate()
                 try:
                     process.wait(10)
                 except subprocess.TimeoutExpired:
@@ -50,13 +103,40 @@ def launch(db: Path, *extra: str):
                     process.wait()
 
 
-def open_dashboard(browser: Browser, url: str, errors: list[str]) -> Page:
-    """독립된 브라우저 컨텍스트를 써서 다른 창과 입력 상태를 공유하지 않는다."""
-    page = browser.new_page(viewport={"width": 1440, "height": 930})
-    page.on("pageerror", lambda exc: errors.append(str(exc)))
+def open_dashboard(browser, url, errors, code=None, username="monitor", password=PASSWORD):
+    """화면에서 첫 관리자를 만들고 로그인한다. 다른 세션과 쿠키를 공유하지 않는다."""
+    page = browser.new_page(viewport={"width":1440,"height":930})
+    page.on("pageerror",lambda exc:errors.append(str(exc)))
     page.goto(url)
-    expect(page.locator("#dashboard")).to_be_visible()
+    expect(page.locator("#submit")).to_be_enabled()
+    if code:
+        page.locator("#code").fill(code)
+    page.locator("#username").fill(username)
+    page.locator("#password").fill(password)
+    page.locator("#submit").click()
+    expect(page.locator("#metrics .metric")).to_have_count(4)
     return page
+
+
+def check_live(page, screenshots):
+    """실제 반복 수집과 경보 접수, 모바일 배치, 권한별 화면을 확인한다."""
+    expect(page.locator("#targets button")).to_have_count(3)
+    expect(page.locator("#alarms button")).to_be_visible(timeout=12000)
+    page.locator("#targets button").nth(1).click()
+    expect(page.locator("#measured")).to_contain_text("HTTP 503")
+    if screenshots:
+        page.wait_for_function("() => document.querySelectorAll('#latency rect').length >= 10",timeout=30000)
+    for width,name in [(320,None),(390,"live-mobile"),(1440,"live")]:
+        page.set_viewport_size({"width":width,"height":930})
+        assert page.evaluate("document.body.scrollWidth <= window.innerWidth"),width
+        if screenshots and name:
+            (screenshots/(name+".png")).write_bytes(page.screenshot(full_page=True))
+    page.locator("#alarms button").click()
+    expect(page.locator("#alarms")).to_contain_text("monitor 접수")
+    page.locator('nav a[href="#kube"]').click()
+    expect(page.locator("#workloads")).to_contain_text("연결 꺼짐")
+    page.locator("#admin-nav").click()
+    expect(page.locator("#members")).to_contain_text("monitor")
 
 
 def check_layout(page: Page, destination: Path | None):
@@ -120,9 +200,27 @@ def run(browser: Browser, db: Path, screenshots: Path | None):
     """재생, 메모 충돌, 보고서 공개 범위와 재시작 뒤 기록 보존을 한 흐름에서 검증한다."""
     errors = []
     marker = "<em>내부 점검용 메모</em>"
-    with launch(db) as url:
-        page = open_dashboard(browser, url, errors)
-        second = open_dashboard(browser, url, errors)
+    with fixture(db, 3 if screenshots else 0) as path, launch(db,"--targets",str(path),"--interval","2") as (url,code):
+        page = open_dashboard(browser,url,errors,code)
+        check_live(page,screenshots)
+        # 생성된 조회자에게는 화면과 직접 API 호출 모두에서 내부 보고서가 차단돼야 한다.
+        other = secrets.token_urlsafe(20)
+        page.locator('#register [name="username"]').fill('viewer')
+        page.locator('#register [name="password"]').fill(other)
+        page.locator('#register button').click()
+        expect(page.locator('#members')).to_contain_text("viewer")
+        viewer = open_dashboard(browser,url,errors,username="viewer",password=other)
+        viewer.goto(url+"/replay")
+        expect(viewer.locator("#dashboard")).to_be_visible()
+        expect(viewer.locator("#technical")).to_be_hidden()
+        expect(viewer.locator("#notes")).to_be_hidden()
+        assert viewer.request.get(url+"/api/admin/users").status==403
+        viewer.close()
+        second = open_dashboard(browser,url,errors)
+        page.goto(url+"/replay")
+        second.goto(url+"/replay")
+        expect(page.locator("#replay-ai .ai-row").first).to_be_visible()
+        expect(second.locator("#dashboard")).to_be_visible()
         check_layout(page, screenshots)
         page.locator('[data-node="forecast"]').click()
         expect(page.locator("#selection")).to_contain_text("발주 추천")
@@ -141,8 +239,10 @@ def run(browser: Browser, db: Path, screenshots: Path | None):
         expect(page.locator("#history")).not_to_contain_text(marker)
         page.close()
         second.close()
-    with launch(db, "--read-only") as url:
+    with launch(db, "--read-only") as (url,_):
         restored = open_dashboard(browser, url, errors)
+        restored.goto(url+"/replay")
+        expect(restored.locator("#dashboard")).to_be_visible()
         expect(restored.locator("#note-form")).to_be_hidden()
         expect(restored.locator("#history")).to_contain_text(marker)
         restored.close()
@@ -156,7 +256,11 @@ def main():
     parser = argparse.ArgumentParser(description="InfraScope 브라우저 검사")
     parser.add_argument("--channel", choices=["chrome", "msedge", "chromium"], help="기본값은 Playwright Chromium")
     parser.add_argument("--screenshots", type=Path, help="비어 있는 캡처 대상 폴더")
+    parser.add_argument("--binary",type=Path,help="선택한 로컬 InfraScope 실행 파일도 같은 절차로 검사")
     args = parser.parse_args()
+    global BINARY
+    if args.binary:
+        BINARY = str(args.binary.resolve(strict=True))
     if args.screenshots:
         args.screenshots.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
@@ -165,7 +269,7 @@ def main():
             run(browser, Path(tmp) / "browser.sqlite3", args.screenshots)
         finally:
             browser.close()
-    print("OK | timeline, responsive map, conflict, reports, read-only restart")
+    print("OK | login, monitor, ack, RBAC, AI, timeline, responsive map, conflict, reports, read-only restart")
 
 
 if __name__ == "__main__":

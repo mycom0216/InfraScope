@@ -7,6 +7,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .auth import SQL as ACCOUNT_SQL, audit, require_actor, Actor
+
 # DB 식별자는 다른 프로그램의 데이터 파일을 잘못 선택하는 실수를 막기 위한 표지다.
 APP_ID = 0x49534631
 SCHEMA = """
@@ -62,7 +64,10 @@ class Ledger:
             if existing != APP_ID and (existing or busy):
                 raise ValueError("다른 데이터베이스입니다. 새 DB 경로를 선택하세요.")
             # DDL과 초기 데이터 등록도 한 단위로 처리한다. 오류 시 본문 변경을 전부 취소한다.
-            db.executescript(f"BEGIN IMMEDIATE; PRAGMA application_id={APP_ID};" + SCHEMA)
+            db.executescript(f"BEGIN IMMEDIATE; PRAGMA application_id={APP_ID};" + SCHEMA + ACCOUNT_SQL)
+            # 1.0 DB를 처음 열 때만 기존 메모에 명시적인 과거 작성자 표식을 추가한다.
+            if "author" not in {row["name"] for row in db.execute("PRAGMA table_info(notes)")}:
+                db.execute("ALTER TABLE notes ADD COLUMN author TEXT NOT NULL DEFAULT 'legacy'")
             for item in runs.values():
                 self._register(db, item)
             if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
@@ -99,7 +104,7 @@ class Ledger:
     def _history(db, rid):
         """사용자가 작성한 순서와 업무를 재생하는 시점은 다르므로 둘 다 유지한다."""
         notes = db.execute(
-            "SELECT version,frame_idx AS frame,action,body,created_at AS at FROM notes WHERE run_id=? ORDER BY version",
+            "SELECT version,frame_idx AS frame,action,body,author,created_at AS at FROM notes WHERE run_id=? ORDER BY version",
             (rid,),
         )
         records = [dict(row) for row in notes]
@@ -110,13 +115,17 @@ class Ledger:
         with self.connection() as db:
             return self._history(db, rid)
 
-    def append(self, rid: str, frame: int, version: int, action: str, body: str):
+    def append(self, rid: str, frame: int, version: int, action: str, body: str, actor: Actor | None = None):
         """먼저 쓰기 잠금을 확보한 후에 버전을 비교해 동시 저장 시 한 번만 성공시킨다."""
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
+            if actor:
+                require_actor(db,actor,("admin","operator"))
             latest = db.execute("SELECT COALESCE(MAX(version),0) FROM notes WHERE run_id=?", (rid,)).fetchone()[0]
             if version != latest:
                 raise Conflict
             at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
-            db.execute("INSERT INTO notes VALUES (?,?,?,?,?,?)", (rid, version+1, frame, action, body, at))
+            name = actor.username if actor else "legacy"
+            db.execute("INSERT INTO notes VALUES (?,?,?,?,?,?,?)", (rid, version+1, frame, action, body, at,name))
+            audit(db,name,"note."+action,f"{rid}/{frame+1}")
             return self._history(db, rid)

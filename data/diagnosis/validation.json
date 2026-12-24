@@ -1,0 +1,23 @@
+{
+  "corpus": "synthetic teaching cases",
+  "correct_abstentions": 8,
+  "exact_label_sets": 36,
+  "expected_abstentions": 8,
+  "gate_only_exact": 36,
+  "held_out_groups": [
+    "blind-spot",
+    "deployment-rollout",
+    "ledger-cycle",
+    "mixed-latency",
+    "operator-comparison",
+    "operator-login",
+    "outage-receipt",
+    "pod-multicontainer",
+    "pod-startup"
+  ],
+  "mismatches": [],
+  "model": "InfraScope LR 1",
+  "positive_rows": 28,
+  "rows": 36,
+  "top1_in_expected": 28
+}

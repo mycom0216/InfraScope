@@ -301,6 +301,7 @@ function showFrame(index) {
   paintMap();
   paintVerdict(frame);
   paintEvidence(frame);
+  renderDiagnosis($('#replay-ai'),frame.diagnosis);
   paintTarget();
 }
 
@@ -353,7 +354,7 @@ function paintHistory() {
     });
     const stamp = tag('time', 'small', formatTime(note.at));
     stamp.dateTime = note.at;
-    meta.append(link, stamp);
+    meta.append(link, tag('span','small',note.author||'legacy'), stamp);
     row.append(meta, tag('p','body-text', note.body));
     history.append(row);
   }
@@ -398,6 +399,7 @@ $('#action').addEventListener('change', draftInput);
 
 async function getJson(url) {
   const res = await fetch(url, {cache:'no-store'});
+  if (res.status===401) location.replace('/login');
   if (!res.ok) throw new Error('HTTP ' + res.status);
   return res.json();
 }
@@ -465,6 +467,9 @@ function paintRun() {
   $('#captured').dateTime = run.captured_at || '';
   $('#captured').textContent = formatTime(run.captured_at);
   $('#note-form').hidden = !catalog.writable;
+  $('#technical').hidden = $('#notes').hidden = !catalog.internal;
+  document.querySelector('a[href="#notes"]').hidden = !catalog.internal;
+  $('.lower').style.gridTemplateColumns = catalog.internal ? '' : '1fr';
   $('#note-body').value = drafts.get(run.id)?.body || '';
   $('#action').value = drafts.get(run.id)?.action || 'memo';
   selected = null;

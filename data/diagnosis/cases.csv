@@ -1,0 +1,121 @@
+split,scenario,facts,labels
+train,wms-healthy,health_ok forecast_ok ai_ok stock_ok,-
+train,wms-healthy,health_ok forecast_ok,-
+train,wms-healthy,health_ok ai_ok,-
+train,wms-healthy,forecast_ok stock_ok,-
+train,wms-unclear,forecast_503,-
+train,wms-unclear,health_ok forecast_503,-
+train,wms-unclear,health_5xx forecast_5xx,-
+train,wms-unclear,health_5xx forecast_503 ai_ok,-
+train,wms-unclear,health_ok forecast_5xx ai_ok,-
+train,wms-access,forecast_401,access
+train,wms-access,forecast_403,access
+train,wms-access,forecast_401 health_ok stock_ok,access
+train,wms-access,forecast_403 health_ok ai_ok,access
+train,wms-input,forecast_422,input
+train,wms-input,forecast_422 control_ok,input
+train,wms-input,forecast_422 ai_ok,input
+train,wms-input,forecast_422 health_ok ai_invalid,input
+train,wms-input,ai_invalid,input
+train,wms-db,db_failed,database
+train,wms-db,db_failed health_5xx,database
+train,wms-db,db_failed health_5xx forecast_503,database
+train,wms-db,db_failed forecast_5xx,database
+train,wms-ledger,stock_mismatch,inventory
+train,wms-ledger,stock_mismatch forecast_ok,inventory
+train,wms-ledger,stock_mismatch ai_ok health_ok,inventory
+train,wms-ledger,stock_mismatch health_ok forecast_503,inventory
+train,wms-dependency,ai_refused,prediction connection
+train,wms-dependency,ai_refused forecast_503,prediction connection
+train,wms-dependency,ai_refused forecast_5xx health_ok,prediction connection
+train,wms-dependency,ai_refused health_ok forecast_503,prediction connection
+train,wms-dependency,ai_timeout forecast_503,prediction latency
+train,wms-dependency,ai_timeout health_ok,prediction latency
+train,wms-dependency,ai_timeout,prediction latency
+train,wms-dependency,ai_error,prediction
+train,wms-dependency,ai_error forecast_5xx,prediction
+train,wms-dependency,ai_error forecast_503 health_ok,prediction
+train,wms-dependency,ai_error health_ok stock_ok,prediction
+train,service-baseline,http_ok,-
+train,service-baseline,tcp_ok,-
+train,service-baseline,http_5xx,-
+train,service-baseline,http_503,-
+train,service-baseline,http_4xx,-
+train,service-response,http_401,access
+train,service-response,http_403,access
+train,service-response,http_422,input
+train,service-response,http_404,route
+train,service-response,http_429,quota
+train,service-response,http_502,gateway
+train,service-response,http_504,gateway latency
+train,service-connection,refused,connection
+train,service-connection,tcp_failed,connection
+train,service-connection,dns_failed,dns
+train,service-connection,tls_failed,tls
+train,service-slow,timeout,latency
+train,service-slow,slow,latency
+train,service-slow,slow http_ok,latency
+train,service-slow,slow http_5xx,latency
+train,service-slow,slow http_403,access latency
+train,service-slow,slow http_422,input latency
+train,orchestrator-access,kube_forbidden,access
+train,orchestrator-access,kube_timeout,latency
+train,orchestrator-access,kube_error,-
+train,orchestrator-queue,pod_pending,-
+train,orchestrator-queue,pod_pending pod_unready,-
+train,orchestrator-queue,pod_unready,-
+train,orchestrator-queue,pod_restarts pod_unready,-
+train,orchestrator-queue,pod_restarts,-
+train,orchestrator-image,pod_imagepull,image
+train,orchestrator-image,pod_imagepull pod_pending,image
+train,orchestrator-image,pod_imagepull pod_pending pod_unready,image
+train,orchestrator-place,pod_unschedulable,scheduling
+train,orchestrator-place,pod_unschedulable pod_pending,scheduling
+train,orchestrator-place,pod_unschedulable pod_unready,scheduling
+train,orchestrator-start,pod_crashloop,startup
+train,orchestrator-start,pod_crashloop pod_unready,startup
+train,orchestrator-start,pod_crashloop pod_unready pod_restarts,startup
+train,orchestrator-start,pod_config,startup
+train,orchestrator-start,pod_config pod_pending,startup
+train,orchestrator-start,pod_config pod_unready,startup
+train,orchestrator-memory,pod_oom,memory
+train,orchestrator-memory,pod_oom pod_unready,memory
+train,orchestrator-memory,pod_oom pod_restarts,memory
+train,orchestrator-replicas,deployment_unavailable,replicas
+train,orchestrator-replicas,deployment_updating,-
+holdout,operator-login,health_ok ai_ok forecast_401,access
+holdout,operator-login,forecast_403 ai_ok stock_ok,access
+holdout,operator-comparison,forecast_422 health_ok ai_ok control_ok,input
+holdout,operator-comparison,forecast_422 control_ok stock_ok,input
+holdout,operator-comparison,forecast_503 health_ok stock_ok,-
+holdout,outage-receipt,forecast_503 ai_refused stock_ok health_ok,prediction connection
+holdout,outage-receipt,forecast_503 ai_timeout stock_ok health_ok,prediction latency
+holdout,outage-receipt,forecast_503 ai_error stock_ok,prediction
+holdout,outage-receipt,forecast_503 ai_ok stock_ok,-
+holdout,ledger-cycle,forecast_ok ai_ok health_ok stock_mismatch,inventory
+holdout,ledger-cycle,db_failed health_5xx forecast_5xx ai_ok,database
+holdout,ledger-cycle,forecast_503 db_failed ai_refused,database prediction connection
+holdout,ledger-cycle,stock_mismatch health_ok forecast_401,inventory access
+holdout,mixed-latency,slow http_429,quota latency
+holdout,mixed-latency,slow http_502,gateway latency
+holdout,mixed-latency,slow http_404,route latency
+holdout,mixed-latency,slow http_401,access latency
+holdout,mixed-latency,slow http_504,gateway latency
+holdout,mixed-latency,slow tcp_ok,latency
+holdout,mixed-latency,slow dns_failed,dns latency
+holdout,mixed-latency,slow tls_failed,tls latency
+holdout,mixed-latency,timeout slow,latency
+holdout,pod-startup,pod_crashloop pod_restarts,startup
+holdout,pod-startup,pod_pending pod_unready pod_config,startup
+holdout,pod-startup,pod_unready pod_pending pod_unschedulable,scheduling
+holdout,pod-startup,pod_restarts pod_unready pod_oom,memory
+holdout,pod-startup,pod_restarts pod_pending pod_unready pod_imagepull,image
+holdout,pod-startup,pod_restarts pod_pending pod_unready,-
+holdout,pod-multicontainer,pod_crashloop pod_oom pod_unready pod_restarts,startup memory
+holdout,pod-multicontainer,pod_imagepull pod_config pod_unready,image startup
+holdout,deployment-rollout,deployment_updating deployment_unavailable,replicas
+holdout,blind-spot,stale forecast_503 ai_refused,-
+holdout,blind-spot,maintenance pod_crashloop,-
+holdout,blind-spot,forecast_503 forecast_ok ai_timeout,-
+holdout,blind-spot,health_ok forecast_503 ai_ok,-
+holdout,blind-spot,health_ok forecast_ok ai_ok,-

@@ -58,7 +58,7 @@ def render_report(run: dict, index: int, audience: str, notes: list[dict]) -> st
         rows = [(e["name"], e["value"], e["note"]) for e in f["evidence"]]
         history = [(f'+{x["t"]/1000:.3f}초', x["label"], STATE[x["state"]], x["group"] or "—") for x in frames]
         entries = "".join(
-            f'<small>#{n["version"]} · {ACTIONS[n["action"]]} · 시점 {n["frame"]+1} · {escape(n["at"])}</small>'
+            f'<small>#{n["version"]} · {ACTIONS[n["action"]]} · {escape(n.get("author","legacy"))} · 시점 {n["frame"]+1} · {escape(n["at"])}</small>'
             f'<div class="note">{escape(n["body"])}</div>' for n in notes if n["frame"] <= index
         )
         entries = entries or "<p>이 시점까지 작성된 메모가 없습니다.</p>"

@@ -1,6 +1,7 @@
 """프로세스나 실사용 DB를 건드리지 않고 ASGI 요청·저장·보고서를 함께 검사한다."""
 from concurrent.futures import ThreadPoolExecutor
 import sqlite3
+import secrets
 import asyncio
 import httpx
 import pytest
@@ -15,8 +16,16 @@ BASE = "http://127.0.0.1:8020"
 class LocalClient:
     """동기 pytest 테스트에서 같은 FastAPI 앱에 직접 요청한다. 네트워크 연결은 열지 않는다."""
 
-    def __init__(self, file, read_only=False):
+    def __init__(self, file, read_only=False, credentials=None):
         self.app = create_app(file, read_only=read_only)
+        # 최초 실행과 읽기 전용 재시작에서 같은 임시 관리자로 접속한다.
+        self.cookies = {}
+        self.creds = credentials or {"username":"apitest","password":secrets.token_urlsafe(20)}
+        if self.app.state.accounts.setup_code:
+            assert self.request("/api/setup","POST",json=dict(self.creds,code=self.app.state.accounts.setup_code)).status_code==201
+        login = self.request("/api/login","POST",json=self.creds)
+        assert login.status_code==200
+        self.cookies = dict(login.cookies)
         self.info = self.request("/api/catalog").json()
         self.rid = self.info["runs"][0]["id"]
         self.url = "/api/runs/" + self.rid
@@ -24,7 +33,7 @@ class LocalClient:
     def request(self, path, method="GET", **params):
         async def call():
             transport = httpx.ASGITransport(app=self.app)
-            async with httpx.AsyncClient(transport=transport,base_url=BASE) as client:
+            async with httpx.AsyncClient(transport=transport,base_url=BASE,cookies=self.cookies) as client:
                 return await client.request(method, path, **params)
         return asyncio.run(call())
 
@@ -74,7 +83,7 @@ def test_read_only_and_restart(tmp_path):
     db=tmp_path/"demo.sqlite3"
     a=LocalClient(db)
     assert a.add(body="재기동 전").status_code==201
-    b=LocalClient(db,True)
+    b=LocalClient(db,True,a.creds)
     assert not b.info["writable"] and b.add(version=1).status_code==403
     assert b.request(b.url).json()["notes"][0]["body"]=="재기동 전"
 

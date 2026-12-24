@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>InfraScope · 실시간 관제</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="/static/live.css"><link rel="stylesheet" href="/static/ai.css">
+<script defer src="/static/ai.js"></script><script defer src="/static/live.js"></script></head>
+<body>
+<header><div class="wrap bar">
+  <a class="brand" href="/"><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#123737"/><path d="M7 13l11-6 11 6-11 6z" fill="#8be5c5"/><path d="M7 19l11 6 11-6M7 24.5l11 6 11-6" stroke="#f8fffd" stroke-width="2.2" fill="none" stroke-linejoin="round"/></svg>InfraScope</a>
+  <nav aria-label="주요 화면"><a href="#overview">실시간 관제</a><a href="#kube">Kubernetes</a><a href="/replay">장애 재생</a><a id="admin-nav" href="#accounts" hidden>계정 관리</a></nav>
+  <div class="row user"><button class="quiet" id="profile"></button><button id="logout">로그아웃</button></div>
+</div></header>
+<main class="wrap">
+  <div class="heading">
+    <div><div class="eyebrow" id="context">LIVE MONITOR</div><h1 id="title">실시간 관제</h1></div>
+    <div class="row"><span id="stamp" class="secondary" aria-live="polite"></span><button id="reload">새로고침</button></div>
+  </div>
+  <div id="notice" role="alert" hidden></div>
+  <section id="overview" hidden>
+    <div class="metrics" id="metrics"></div>
+    <div class="split">
+      <div class="stack">
+        <section class="panel"><div class="flex"><h2>서비스 상태</h2><span class="secondary" id="sampling"></span></div>
+          <div id="targets"></div>
+        </section>
+        <section class="panel">
+          <div class="flex"><h2>서비스 경보</h2><span id="total" class="secondary"></span></div>
+          <div id="alarms"></div>
+        </section>
+      </div>
+      <aside class="stack">
+        <section class="panel"><div class="flex"><h2 id="current-name">측정 대기</h2><span id="current-protocol" class="mono"></span></div>
+          <div id="measured"></div><div id="latency"></div><div id="timing" class="flex secondary"></div>
+        </section>
+        <section class="panel ai-box" id="cause"></section>
+      </aside>
+    </div>
+    <p class="secondary hint">CPU·메모리·디스크는 InfraScope 실행 호스트 기준입니다. 관제 대상은 시작할 때 지정한 설정 파일에서 읽습니다.</p>
+  </section>
+  <section id="kube" hidden>
+    <div id="cluster-info"></div>
+    <div class="split">
+      <section id="workloads" class="panel"></section>
+      <section id="kube-ai" class="panel ai-box"></section>
+    </div>
+  </section>
+  <section id="accounts" hidden>
+    <div class="split"><section class="panel"><h2>사용자 권한</h2><div id="members"></div></section>
+    <section class="panel"><h2>계정 추가</h2>
+      <form id="register">
+        <label>아이디<input name="username" required minlength="3" maxlength="32" pattern="[a-z][a-z0-9_.\-]{2,31}" placeholder="영문 소문자로 시작하는 3~32자" autocomplete="off"></label>
+        <label>비밀번호<input type="password" name="password" required minlength="12" maxlength="128" placeholder="12~128자" autocomplete="new-password"></label>
+        <label>역할<select name="role"><option value="viewer">조회자</option><option value="operator">운영자</option><option value="admin">관리자</option></select></label>
+        <button class="primary" type="submit">계정 추가</button>
+      </form>
+      <p class="secondary hint">조회자는 내부 메모와 기술자용 보고서에 접근할 수 없습니다. 역할이나 사용 상태를 변경하면 해당 사용자의 모든 세션이 종료됩니다.</p>
+    </section></div>
+    <section class="panel audit-panel"><h2>감사 기록</h2><div id="audit"></div></section>
+  </section>
+</main>
+<dialog id="settings"><form id="password-form">
+  <div class="flex"><h2>내 비밀번호 변경</h2><button id="close" type="button">닫기</button></div>
+  <label>현재 비밀번호<input type="password" name="current" autocomplete="current-password" required minlength="12" maxlength="128"></label>
+  <label>새 비밀번호<input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>
+  <p class="secondary">변경 후 모든 기기에서 다시 로그인해야 합니다.</p>
+  <button class="primary" type="submit">변경하기</button><p role="alert" id="password-error"></p>
+</form></dialog>
+</body></html>

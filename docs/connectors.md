@@ -13,7 +13,7 @@ python -m pip install -r requirements-connectors.txt
 
 1. [구성 예](../examples/connectors.example.json)에서 실제 사용할 항목만 선택해 접근 권한을 제한한 별도 파일에 JSON 배열로 저장한다. 아래의 한 항목짜리 실습만으로 시작할 수 있다. 일곱 항목 모두를 사용하려면 각 응답 서비스가 별도로 필요하다.
 2. Agent가 실행될 터미널과 InfraScope가 실행될 터미널 양쪽에 같은 `INFRASCOPE_AGENT_TOKEN`을 지정한다. 영문·숫자·마침표·밑줄·물결표·하이픈으로 된 무작위 24~256자다. 공용 기본값은 없다. 비밀 관리 도구로 설정하고 공개 저장소, 명령행 인수, 캡처 화면에 넣지 않는다.
-3. Agent 쪽에서 `python tools/infra_agent.py --port 9128`을 실행한다. 서버 쪽에서 `python launcher.py --connectors local/connectors.json`을 실행한 다음 관리자로 로그인해 **운영센터**를 연다. 설정을 바꾸면 서버를 다시 시작한다. `--check`는 연동 파일의 형식만 검사하므로 실제 접속과는 구분한다.
+3. Agent 쪽에서 `python -X utf8 tools/infra_agent.py --port 9128`을 실행한다. 서버 쪽에서 `python -X utf8 launcher.py --connectors local/connectors.json`을 실행한 다음 관리자로 로그인해 **운영센터**를 연다. 설정을 바꾸면 서버를 다시 시작한다. `--check`는 연동 파일의 형식만 검사하므로 실제 접속과는 구분한다.
 
 ```json
 [
@@ -40,6 +40,12 @@ python tools/infra_agent.py --bind 192.0.2.20 --port 9128 --disk /srv --tls-cert
 Agent·Prometheus·Docker는 HTTPS가 기본이다. `https:false`는 명시한 루프백 IP에서만 허용한다. 토큰은 `token_env`에 적은 환경 변수에서 가져온다. 다른 주소로 리디렉션하지 않으며 각 JSON 응답은 최대 1 MiB까지 읽는다. 네트워크 접근은 허가된 관제기 주소만 허용하도록 서버 운영자가 제한한다.
 
 ## 2. SNMPv3 인터페이스
+
+**Windows 소스 실행에서는 Python의 UTF-8 모드를 켠다.** 기본 문자 인코딩이 CP949인 환경에서는 PySNMP가 포함한 UTF-8 MIB 파일을 읽을 때 오류가 발생할 수 있다. 다음 명령은 해당 프로세스에만 UTF-8을 적용한다.
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 launcher.py --connectors local\connectors.json
+```
 
 [IF-MIB](https://www.rfc-editor.org/rfc/rfc2863.html)의 고정 항목에 대해 [PySNMP](https://pypi.org/project/pysnmp/)를 사용한다. `host`는 장비의 단일 IP, `port`는 기본 161/UDP다. 장비 관리자가 지정한 `if_index` 한 개와 읽기 계정 `user`가 필요하다. SHA-256 인증과 AES-128 암호화가 적용되는 authPriv만 지원한다. `auth_env`와 `priv_env`는 서로 다른 비밀 환경 변수 이름이며 각 값은 최소 8자다. 장비에서 조회 가능한 항목을 아래 네 개로 제한한다.
 
@@ -82,10 +88,12 @@ SNMP GET 한 번에 지정한 네 항목을 요청한다. 장비 탐색, WALK, S
 [{"kind":"docker","name":"실습 컨테이너","host":"127.0.0.1","https":false,"unix_socket":"/var/run/docker.sock","container":"infrascope-check"}]
 ```
 
-Docker 소켓 자체에는 관리 권한이 있으므로 읽기 전용으로 마운트해도 API 호출 권한까지 제한되지는 않는다. 전용 격리 환경 이외에는 소켓 직접 연결을 피한다. Inspector 응답 원문에는 환경 변수가 포함될 수 있다. 수집기는 필요한 숫자와 분류만 남긴다. 원격 쉘, 명령 실행과 컨테이너 변경 기능은 제공하지 않는다.
+Docker 소켓 자체에는 관리 권한이 있으므로 읽기 전용으로 마운트해도 API 호출 권한까지 제한되지는 않는다. 전용 격리 환경 이외에는 소켓 직접 연결을 피한다. 컨테이너 세부 조회 응답에는 환경 변수가 포함될 수 있다. 수집기는 필요한 숫자와 분류만 남긴다. 원격 셸, 명령 실행과 컨테이너 변경 기능은 제공하지 않는다.
 
 ## 재현 방법
 
+[Ubuntu 격리 실험 기록](https://github.com/mycom0216/InfraScope/actions/runs/51552435860/job/159327505947)에서 SNMPv3 루프백 통계, HTTPS Agent 인증 거절과 정상 응답, 인증서 만료 경고, PostgreSQL 세션·연결 시간·초당 거래량, Docker 자원, Prometheus의 자체 수집 값 `up=1`을 확인했다. 장비 대신 일회용 PySNMP 서버와 컨테이너를 이용한 실험이다.
+
 - `python -m pytest -q tests/test_connectors.py`는 설정 검증, 임시 UDP 송수신, 루프백 HTTP, 모의 Docker 응답, 카운터 리셋과 만료 처리를 검사한다.
-- `python tools/check_connectors.py --snmp --tls`는 임시 SNMPv3 장비와 HTTPS Agent를 열어 실제 루프백 요청을 확인한다. OpenSSL이 필요하며 `--openssl`로 실행 파일을 지정할 수 있다. 신뢰 저장소에 인증서를 추가하지 않는다.
+- `python -X utf8 tools/check_connectors.py --snmp --tls`는 임시 SNMPv3 장비와 HTTPS Agent를 열어 실제 루프백 요청을 확인한다. OpenSSL이 필요하며 `--openssl`로 실행 파일을 지정할 수 있다. 신뢰 저장소에 인증서를 추가하지 않는다.
 - `python tools/check_connectors.py --postgres --docker --prometheus`는 전용 실습 환경에서만 사용한다. 루프백 5432의 PostgreSQL에 `PGUSER`, `PGPASSWORD`, `PGDATABASE`를 준비한다. Linux Docker의 `infrascope-check` 컨테이너에 기본 Prometheus를 실행하고 127.0.0.1의 9090 포트에 연결한다. 실습 결과는 해당 버전의 CI 실행 기록으로 확인한다. 실제 장비 호환성이나 고객망 가용성을 보증하지 않는다.

@@ -1,9 +1,11 @@
-# InfraScope · 서비스 관제와 업무 장애 분석
+# InfraScope 3.0 · 인프라 관제와 장애 대응
 
 [![Windows · Ubuntu 검사](https://github.com/mycom0216/InfraScope/actions/workflows/check.yml/badge.svg)](https://github.com/mycom0216/InfraScope/actions/workflows/check.yml)
 [![Kubernetes 실습 검사](https://github.com/mycom0216/InfraScope/actions/workflows/kubernetes.yml/badge.svg)](https://github.com/mycom0216/InfraScope/actions/workflows/kubernetes.yml)
+[![인프라 연동과 복원](https://github.com/mycom0216/InfraScope/actions/workflows/integration.yml/badge.svg)](https://github.com/mycom0216/InfraScope/actions/workflows/integration.yml)
+[![Compose HTTPS](https://github.com/mycom0216/InfraScope/actions/workflows/compose.yml/badge.svg)](https://github.com/mycom0216/InfraScope/actions/workflows/compose.yml)
 
-**발주 추천 API가 503을 반환하면 창고 출하도 멈춰야 할까?** InfraScope는 현재 서비스 상태를 주기적으로 확인하고, 장애의 영향을 업무별로 구분한 실습 기록을 재생한다. 운영자는 경보를 접수하고 원인 후보의 근거를 따라 추가 점검할 수 있다.
+**발주 추천 API가 503을 반환하면 창고 출하도 멈춰야 할까?** InfraScope는 서비스와 인프라 상태를 수집하고, 장애가 발생하면 티켓에 접수부터 복구까지 기록한다. WmsCore 실습을 재생하면 같은 장애가 업무마다 어떤 영향을 주었는지 비교할 수 있다.
 
 [Windows 패키지와 문서](https://github.com/mycom0216/InfraScope/releases/latest) · [포트폴리오 PDF](docs/12_포트폴리오.pdf) · [운영 설정](docs/operations.md) · [Kubernetes](docs/kubernetes.md) · [AI 분석 방법과 한계](docs/ai.md)
 
@@ -18,25 +20,46 @@
 3. 기본 실행에서는 이 PC에서만 접속할 수 있다. **실시간 관제**에서 실행 PC와 자체 `/health` 응답을 확인한다. **장애 재생**은 저장된 과거 자료로 동작한다.
 4. **계정 관리**에서 운영자나 조회자를 만든다. 네트워크 공유에는 [인증서와 사전 관리자 등록](docs/operations.md)이 필요하다. 브라우저를 닫아도 수집이 계속된다. 종료할 때는 실행 창에서 Ctrl+C를 누른다.
 
-로컬 HTTP·TCP 두 항목을 직접 확인하려면 기본 실행을 종료한 뒤 Windows ZIP을 푼 최상위 폴더에서 다음 명령을 실행한다. 실습은 같은 프로그램의 8040 포트만 사용한다.
+로컬 HTTP·TCP 두 항목을 직접 확인하려면 기본 실행을 종료한 뒤 Windows ZIP을 푼 최상위 폴더에서 다음 명령을 실행한다. 예시는 같은 프로그램의 8040 포트만 점검한다. 별도 실습 DB와 자동 백업 폴더를 만들고 인프라 지도에 두 점검의 연결을 표시한다.
 
 ```powershell
-.\InfraScope.exe --port 8040 --targets .\InfraScope\examples\targets.example.json --interval 5
+.\InfraScope.exe --port 8040 --targets .\InfraScope\examples\targets.example.json --db .\local\trial.sqlite3 --operations .\InfraScope\examples\operations.example.json --interval 5
 ```
 
-## 네 가지 기능과 확인 범위
+## 버전별 변경과 확인 방법
 
-| 기능 | 동작 | 범위와 제약 |
+아래 단계의 기능을 **v3.0.0**에 함께 담았다. 이전 공개 버전은 [v2.0.0](https://github.com/mycom0216/InfraScope/releases/tag/v2.0.0)이다.
+
+| 단계 | 사용자가 할 수 있는 일 | 확인 자료 |
 |---|---|---|
-| [실시간 관제](app/live.py) | 지정한 HTTP(S) GET 응답 코드와 TCP 연결, 지연, 장애 접수·복구 추적 | 설정 파일의 1~16개 서비스, 2~300초 주기. 연속 정상 3회로 복구 확인 |
-| [Kubernetes](app/kube.py) | Pod, Deployment, Service 상태를 30초마다 수집 | 명시한 컨텍스트와 네임스페이스 하나. 목록 조회 전용. 90초가 지난 결과는 미확인 |
-| [AI 원인 분석](app/diagnosis.py) | 로컬 로지스틱 회귀 모델 17개가 관측 근거가 있는 후보를 최대 3개 정렬 | 합성 학습 84건, 별도 합성 평가 36건. 순위 점수는 확률이 아니며 현장 정확도는 미검증 |
-| [계정과 권한](app/auth.py) | 관리자·운영자·조회자, 8시간 세션, 권한 변경 시 세션 회수, 감사 이력 | 한 팀이 같은 관제 대상을 공유한다. 조회자는 내부 메모·기술자용 보고서·계정 관리에 접근할 수 없다. |
+| v2.1 안정성 | 수집 공백, 오류가 겹친 지연, 기준 변경, 모델 오류와 배포 전환을 구별한다. | [회귀 검사](tests/test_reliability.py) · [HTTP 실험](tests/test_live.py) |
+| v2.2 인프라 관제 | 서비스와 장비를 등록해 상태와 연결 방향을 확인한다. | [7종 연동](docs/connectors.md) · [인프라 지도](docs/figures/network.png) · [Kubernetes](docs/kubernetes.md) |
+| v2.3 운영센터 | 장애를 접수하고 등급, 조치, 복구를 기록한다. 계획 점검, 알림, 일·주·월간 보고서를 관리한다. | [운영 절차](docs/operations.md) · [티켓 흐름](docs/figures/opsflow.svg) · [운영 ERD](docs/figures/opsdb.svg) |
+| v2.4 분석 | CPU·메모리 이상, 디스크 소진 추세와 로그를 확인한다. 과거 사건과 대응 매뉴얼을 찾아 평가를 남긴다. | [분석 화면](docs/figures/analysis.png) · [평가와 한계](docs/intelligence.md) · [분석 흐름](docs/figures/aiflow.svg) |
+| v3.0 운영 환경 | SQLite 또는 PostgreSQL에 저장하고 자동 백업과 별도 복원을 확인한다. 서비스 등록과 동시 사용자 시험을 지원한다. | [서비스와 재시작](docs/services.md) · [Docker Compose](docs/compose.md) · [부하 실측](docs/soak.md) |
 
-- **관제** 서비스 한 곳이 실패해도 다른 대상의 수집은 독립적으로 계속된다. 접수는 복구로 집계하지 않는다. 자동 탐색과 원격 변경은 지원하지 않는다.
-- **연동** [권한 예시](deploy/kubernetes/reader.yaml)와 [실제 kind 검증 절차](.github/workflows/kubernetes.yml)를 제공한다. Kubernetes는 기본 비활성이다.
-- **진단** 실시간 대상, 개별 워크로드, 재생 시점마다 따로 분석한다. AI 모델은 외부 API를 호출하지 않는다. 합성 평가에서 규칙만 썼을 때도 후보 집합이 같았다. 현장 성능 개선을 주장할 근거는 없다.
-- **권한** 역할별 접근은 서버가 검사한다. 비밀번호는 Argon2id로 해시한다. 공용 기본 비밀번호는 없다. TLS를 사용해도 DB 파일 접근 권한은 운영체제에서 관리해야 한다.
+![실습 경보를 접수하고 처리 내역을 입력하는 운영센터](docs/figures/ops.png)
+
+**운영센터**에서 장애 하나에 티켓 하나를 생성한다. 연속 정상 3회가 관측되면 복구 시각이 기록된다. 담당자는 결과를 확인하고 조치 내용을 남겨 사건을 완료한다. Slack·Discord·이메일은 설정한 채널에서만 발송하며 같은 사건과 단계의 중복 예약을 막는다.
+
+### v2.0에서 확인한 문제 6건
+
+| 재현 조건 | 변경 후 기대 결과 |
+|---|---|
+| 장애 → 정상 2회 → 수집기 오류 → 정상 1회 | 새 연속 성공 1회로 기록한다. 장애는 열린 채로 남는다. |
+| 원인 모델 파일 누락 | 일반 실행은 관제를 계속하고 AI 보류를 안내한다. 관리자 재로딩을 지원하며 배포 전 `--check`는 실패한다. |
+| 이전 복제본이 가용한 상태에서 새 배포 기한 초과 | 가용 수와 배포 실패를 함께 표시한다. |
+| 동일 서비스의 지연 기준만 800ms에서 900ms로 변경 | 기존 사건 번호를 유지하고 새 표본에 측정 기준을 남긴다. 제외한 대상의 티켓은 관리자가 보관할 수 있다. |
+| HTTP 502와 지연이 함께 발생 | 실패와 지연을 모두 보존한다. 지연된 로컬 HTTP 응답과 모의 입력 8가지로 진단 경로를 검사한다. |
+| 배포 세대 변경, 갱신, 정지·삭제·축소 | 전환 상태를 구별하고 일시적인 복제본 수만으로 내리는 AI 진단을 보류한다. |
+
+### 무엇을 측정하는가
+
+- **관제 대상**은 HTTP(S)·TCP 서비스 1~16개와 별도의 선택형 연동 최대 16개다. 등록된 장비의 Windows·Linux Agent, SNMPv3, Prometheus, Syslog, TLS 인증서, PostgreSQL, Docker를 지원한다. 지도는 운영자가 지정한 의존 관계를 보여 준다.
+- **Kubernetes**는 지정한 컨텍스트와 네임스페이스 한 곳의 Pod·Deployment·Service를 조회한다. 기본값은 꺼짐이다. [읽기 전용 권한 예시](deploy/kubernetes/reader.yaml)와 실제 일회용 클러스터 검사를 제공한다.
+- **운영 지표**는 표본 가용률과 설정 목표, 평균 복구 시간(MTTR), 같은 대상의 복구부터 다음 장애까지의 평균 간격(MTBF)이다. 계획 점검과 미확인 표본은 가용률 분모에서 제외한다. 서버를 끈 동안은 측정할 수 없다.
+- **원인 후보**는 로컬 로지스틱 회귀 모델 17개와 직접 근거로 정렬한다. [합성 학습 84건과 평가 36건](docs/ai.md)에서는 규칙만으로도 후보 집합이 같았다. 현장 정확도 향상은 확인되지 않았다. [매뉴얼 22개 절](data/knowledge/manual.json)의 BM25 검색 결과에서 필요한 문장을 인용한다. 외부 생성 모델을 호출하지 않는다.
+- **계정**은 한 팀의 관리자·운영자·조회자로 구분한다. 운영센터와 내부 기록은 운영자 이상만 볼 수 있다. 비밀번호는 Argon2id로 해시하며 역할이나 비밀번호를 바꾸면 해당 세션을 회수한다.
 
 ## 장애 재생으로 확인하는 업무 영향
 
@@ -70,18 +93,18 @@
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe launcher.py --check
-.\.venv\Scripts\python.exe launcher.py
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-connectors.txt
+.\.venv\Scripts\python.exe -X utf8 launcher.py --check
+.\.venv\Scripts\python.exe -X utf8 launcher.py
 ```
 
 **Linux**
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python launcher.py --check
-.venv/bin/python launcher.py
+.venv/bin/python -m pip install -r requirements.txt -r requirements-connectors.txt
+.venv/bin/python -X utf8 launcher.py --check
+.venv/bin/python -X utf8 launcher.py
 ```
 
 - 기본 주소는 `127.0.0.1`의 사용 가능한 포트다. 고정 포트를 선택하려면 `--port 8040 --no-browser`를 붙인다.
@@ -93,7 +116,7 @@ python3 -m venv .venv
 - [관측 검증](app/schema.py) — JSON의 허용 필드와 자료형, 경과 시각의 증가 순서, 512 KiB 및 500개 표본 제한을 확인한다.
 - [판정 규칙](app/engine.py) — 기본 점검, DB, 예측 경로, 발주 추천, 입출고의 결과를 분리한다. 한 구간에 겹쳐 발생한 실패를 함께 추적하되 같은 원인이라는 가정은 하지 않는다. 이전에 실패한 모든 항목이 같은 표본에서 정상이고 전체 판정도 정상인 경우에만 연속 성공에 포함한다.
 - [재생](app/scenarios.py) — 실제 연동 기록 1개와 가상 시나리오 5개를 분리한다. 시간은 실험 경과 시간이며 화면의 재생 간격과 다를 수 있다. 수집 공백과 계획 점검은 제공된 표본의 표시를 따른다.
-- [기록 보존](app/store.py) — SQLite의 복합 외래 키로 시점을 연결한다. 두 창이 같은 버전에서 동시에 메모를 저장하면 하나만 성공한다. 다른 창에는 HTTP 409를 보내고 초안을 보존한다.
+- [기록 보존](app/store.py) — 저장소의 복합 외래 키로 시점을 연결한다. 두 창이 같은 버전에서 동시에 메모를 저장하면 하나만 성공한다. 다른 창에는 HTTP 409를 보내고 초안을 보존한다.
 - [보고서](app/reports.py) — 고객용은 지정된 공개 항목으로만 구성한다. 기술자용은 선택한 시점까지의 근거, 대응 구간과 내부 기록을 제공한다.
 
 [아키텍처](docs/figures/architecture.svg) · [판정 순서도](docs/figures/diagnosis.svg) · [인수인계 흐름](docs/figures/notes.svg) · [API 명세](docs/07_API%20명세서.pdf)
@@ -102,27 +125,23 @@ python3 -m venv .venv
 
 ## 검증과 빌드
 
-아래 명령의 `python`은 가상환경의 인터프리터다. Windows에서는 `.\.venv\Scripts\python.exe`, Linux에서는 `.venv/bin/python`을 사용할 수 있다.
+가상환경의 Python 3.14에서 아래 순서로 실행한다. 브라우저 검사는 설치된 Chrome을 사용한다. Chromium을 새로 설치하려면 `python -m playwright install chromium`을 실행한 뒤 `--channel chrome`을 생략한다.
 
 ```sh
 python -m pip install -r requirements-dev.txt
-python -m pytest -q
-python tools/train_diagnosis.py --check
-python launcher.py --check --db tmp/probe.sqlite3
+python -X utf8 -m pytest -q
+python -X utf8 tools/train_diagnosis.py --check
+python -X utf8 tools/evaluate_intelligence.py --check
+python -X utf8 launcher.py --check --db local/trial.sqlite3 --port 8040 --targets examples/targets.example.json --operations examples/operations.example.json
 python -m pip install playwright==1.66.1
-python -m playwright install chromium
-python tools/browser_check.py
+python -X utf8 tools/browser_check.py --channel chrome
 ```
 
-Windows에서 이미 설치된 Chrome을 쓰려면 Chromium 설치를 생략하고 `python tools/browser_check.py --channel chrome`을 실행한다. Windows 실행 파일은 `python tools/build_windows.py`로 만들 수 있다.
-
-- [자동 검사](.github/workflows/check.yml)는 Windows와 Ubuntu에서 121개 테스트, 모델 재학습 대조, 실행 전 점검을 수행한다. Ubuntu에서는 임시 인증서를 이용한 HTTPS 로그인과 중복 실행 방지, 브라우저로 실시간 관제 및 재생, 화면 너비, 동시 저장, 보고서 분리, 읽기 전용 재시작도 검사한다.
-- 실제 WmsCore 연동을 다시 검사하려면 [별도 실습 절차](docs/wms-lab.md)를 따른다. WmsCore의 기존 소스는 그대로 두고 임시 빌드의 런타임과 전이 종속성 버전을 조정한 내역도 포함했다.
-- [실험 시점별 응답](data/wms-capture.json)은 합성 품목을 사용한 관측 자료다. 첫 실패 관측부터 세 번째 성공 확인까지의 경과 시간은 실제 현장의 평균 복구 시간이 아니다.
-
-[2.0 기능 검사 기록](https://github.com/mycom0216/InfraScope/actions/runs/51547032034)과 [kind 연동 기록](https://github.com/mycom0216/InfraScope/actions/runs/51547032098)에서 OS별 테스트 수, 권한 차단과 배치 진단 검증 결과를 확인할 수 있다.
-
-OpenSSL이 설치된 환경에서는 `python tools/https_check.py`로 루프백 HTTPS를 검사할 수 있다. [Kubernetes 통합 검사](tools/kube_smoke.py)는 GitHub Actions에서만 일회용 kind 클러스터를 생성해 조회 권한, 인증된 API와 배치 실패 근거를 검사한다.
+- [일반 검사](.github/workflows/check.yml)는 Windows와 Ubuntu에서 같은 200개 테스트를 실행한다. Ubuntu의 HTTPS·Chrome 검사에서 로그인, 권한 제한, 접수, 티켓 이력, 지도, 매뉴얼, 주간 보고서, 점검 예약·취소, 모바일 폭, 메모 충돌과 읽기 전용 재시작을 확인한다.
+- [인프라 연동](.github/workflows/integration.yml)은 일회용 PostgreSQL에서 백업·복원을 실행하고 별도 프로토콜 실험을 진행한다. [Kubernetes 검사](.github/workflows/kubernetes.yml)는 일회용 kind에서 조회와 권한 제한을, [Compose 검사](.github/workflows/compose.yml)는 HTTPS와 컨테이너 교체 후 데이터 유지를 확인한다.
+- `python -X utf8 tools/check_upgrade.py`는 이전 Git 이력이 있는 저장소에서 2.0의 새 임시 DB를 만들고 계정 세 종류, 메모 6건, 미복구 경보 2건의 이전과 재시작 후 복구를 재현한다. ZIP을 푼 폴더에는 Git 이력이 없다.
+- `python -X utf8 tools/build_windows.py`는 Windows x64에서 EXE를 만든다. OpenSSL이 있으면 `python -X utf8 tools/https_check.py`로 HTTPS를 별도 검사할 수 있다.
+- [WmsCore 실습 절차](docs/wms-lab.md)와 [시점별 응답](data/wms-capture.json)은 합성 품목으로 실행한 실험을 설명한다. 첫 실패부터 세 번째 성공까지 한 번 측정한 시간으로 현장 평균을 추정하지 않는다.
 
 ## 설계·운영 문서
 
@@ -143,6 +162,6 @@ OpenSSL이 설치된 환경에서는 `python tools/https_check.py`로 루프백 
 
 ## 운영 범위와 출처
 
-한 인스턴스와 로컬 SQLite를 사용하는 소규모 관제·학습 프로젝트다. 실행 PC나 서비스가 꺼지면 관측도 멈춘다. 실제 고객망 배포, 장기간 부하, 고가용성 구성, 외부 보안 감사는 검증하지 않았다. 계정에는 같은 팀에서 공유해도 되는 대상만 연결한다. 운영 정보, 인증서 키, 사용자 DB, kubeconfig는 공개 저장소에 올리지 않는다.
+한 저장소에 수집 인스턴스 한 개를 사용하는 관제·학습 프로젝트다. 기본은 SQLite이고 PostgreSQL은 선택 사항이다. 실행 PC나 서비스가 꺼지면 관측도 멈춘다. 격리된 환경에서 기능과 단기 부하를 검사했다. 실제 고객망 배포, 수신자에게 보내는 알림, OS 부팅 후 서비스 복구, 24시간 연속 부하, 고가용성 구성과 외부 보안 감사는 확인하지 않았다. 계정에는 같은 팀에서 공유해도 되는 대상만 연결한다. 운영 정보, 인증서 키, 사용자 DB, kubeconfig는 공개 저장소에 올리지 않는다.
 
 코드, 문서 및 테스트 작성에는 생성형 AI를 활용했다. 앱에 포함된 원인 분석은 [공개된 학습 코드](tools/train_diagnosis.py)와 [합성 데이터](data/diagnosis/cases.csv)로 재현할 수 있다. 실습 관측과 합성 시나리오, 현재 측정치는 각 화면에서 구분한다.

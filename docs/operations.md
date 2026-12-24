@@ -1,10 +1,10 @@
-# InfraScope 2.0 운영 가이드
+# InfraScope 3.0 운영 가이드
 
-[처음 실행하기](../README.md) · [Kubernetes 권한 설정](kubernetes.md) · [진단 근거](ai.md) · [계정·세션 관계도](figures/accounts.svg)
+[처음 실행하기](../README.md) · [Kubernetes 권한 설정](kubernetes.md) · [진단 근거](ai.md) · [계정·세션 관계도](figures/accounts.svg) · [인프라 연동](connectors.md) · [서비스 등록](services.md) · [Compose](compose.md)
 
 ## 1. 이전 기록을 보존하고 시작하기
 
-Windows 기본 DB는 `%LOCALAPPDATA%\InfraScope\history.sqlite3`, Linux는 `~/.local/share/InfraScope/history.sqlite3`이다. 실행 위치에 따라 기본 DB가 달라지지 않는다. 아래 예시는 별도 실습 DB를 쓴다. 소스 실행은 가상환경을 활성화하고 저장소 루트에서 진행한다. Windows 패키지에서는 `python launcher.py`를 `.\InfraScope.exe`로 바꾸고 예시 파일 경로 앞에 `InfraScope\`를 붙인다.
+Windows 기본 DB는 `%LOCALAPPDATA%\InfraScope\history.sqlite3`, Linux는 `~/.local/share/InfraScope/history.sqlite3`이다. 실행 위치에 따라 기본 DB가 달라지지 않는다. 아래 예시는 별도 실습 DB를 쓴다. 소스 실행은 가상환경을 활성화하고 저장소 루트에서 진행한다. Windows 패키지에서는 `python -X utf8 launcher.py`를 `.\InfraScope.exe`로 바꾸고 예시 파일 경로 앞에 `InfraScope\`를 붙인다.
 
 1. 이전 실행기를 Ctrl+C로 종료하고 모든 작업이 끝날 때까지 기다린다. 기존 DB가 있다면 폴더 전체를 접근이 제한된 별도 위치에 복사해 원본을 보관한다. 실행 중인 SQLite 파일 하나만 복사하면 최신 변경이 빠질 수 있다.
 2. 원본과 다른 경로에 시험용 사본을 만들고 `--db`로 연다. 1.0 메모의 작성자는 `legacy`로 표시된다. 해당 아이디로는 가입할 수 없다. 이전 기록이 있으면 관리자로 로그인해 재생·기록 수와 보고서를 확인한다.
@@ -12,11 +12,11 @@ Windows 기본 DB는 `%LOCALAPPDATA%\InfraScope\history.sqlite3`, Linux는 `~/.l
 4. 실행기는 DB 경로 옆의 `.lock` 파일을 운영체제에서 잠근다. 종료 후 빈 파일이 남아도 정상이다. 실행 중인 잠금 파일을 지우지 않는다. DB는 네트워크 공유 폴더보다 전용 로컬 경로에 보관한다.
 
 ```sh
-python launcher.py --check --db local/demo.sqlite3
-python launcher.py --db local/demo.sqlite3 --port 8040 --targets examples/targets.example.json
+python -X utf8 launcher.py --check --db local/demo.sqlite3
+python -X utf8 launcher.py --db local/demo.sqlite3 --port 8040 --targets examples/targets.example.json
 ```
 
-`--check`는 웹 리소스, 내장 모델, 시나리오, 설정 형식, 포트와 임시 DB를 검사하고 종료한다. 기존 사용자 DB를 검사하거나 HTTP 대상에 요청하지 않는다. Kubernetes 옵션을 주면 실제 목록 조회를 수행한다. HTTPS 인증서와 키가 맞는지도 지정했을 때 검사한다. 첫 관리자 유무와 DB 내용은 실제 실행 때 확인한다.
+`--check`는 웹 리소스, 내장 모델, 시나리오, 설정 형식, 포트와 임시 DB를 검사하고 종료한다. 기존 SQLite DB를 열거나 HTTP·TCP 및 연동 장비를 직접 점검하지 않는다. Kubernetes 옵션을 주면 실제 목록을 조회한다. `--postgres`가 있으면 지정한 서버 접속을 확인한다. 이 단계로 운영 스키마의 설치 권한, 외부 알림 전송이나 복원 가능 여부까지 판단할 수는 없다. HTTPS 인증서와 키가 맞는지도 지정했을 때 검사한다. 첫 관리자 유무와 DB 내용은 실제 실행 때 확인한다.
 
 ## 2. 계정 만들기와 권한
 
@@ -28,12 +28,14 @@ python launcher.py --db local/demo.sqlite3 --port 8040 --targets examples/target
 | 본인 비밀번호 변경·로그아웃 | 가능 | 가능 | 가능 |
 | 경보 접수·접수자 확인 | 제한 | 가능 | 가능 |
 | 내부 기록 조회·작성 및 기술자용 보고서 | 제한 | 가능 | 가능 |
+| 운영센터·티켓 이력·인프라 지도·운영 보고서·피드백·점검 관리 | 제한 | 가능 | 가능 |
+| 관제에서 제외한 티켓 보관·모델 다시 읽기 | 제한 | 제한 | 가능 |
 | 계정 등록·타인 역할 변경·사용 정지·감사 목록 | 제한 | 제한 | 가능 |
 
 - 관리자는 **계정 관리**에서 계정을 생성한다. 새 사용자에게 초기 비밀번호를 안전한 경로로 전달한다. 사용자는 우측 상단의 자기 아이디를 눌러 변경할 수 있다. 첫 로그인에서 변경이 강제되지는 않는다.
 - 세션은 발급 후 8시간 유효하다. 비밀번호, 역할 또는 사용 여부가 변경되면 해당 계정의 모든 세션을 폐기한다. 이미 화면에 표시된 정보나 내보낸 보고서는 회수되지 않는다.
 - 관리자 자신은 자신의 역할·활성 상태를 바꿀 수 없다. 다른 관리자가 먼저 바꾸면 409가 반환되므로 새로고침하여 현재 상태를 확인한다. 별도 이메일 복구 기능은 없다. 운영 인수인계 시 신뢰하는 예비 관리자를 준비한다.
-- `--read-only`는 경보 접수, 업무 기록 추가, 계정 관리 변경을 차단한다. 관측 저장, 최초 관리자 등록, 로그인·로그아웃, 감사 기록과 본인 비밀번호 변경에는 쓰기가 필요하다.
+- `--read-only`는 경보 접수, 업무 기록 추가, 계정 관리와 운영센터의 변경 요청을 차단한다. 관측 저장, 최초 관리자 등록, 로그인·로그아웃, 감사 기록과 본인 비밀번호 변경에는 쓰기가 필요하다. 자동 보고서와 설정된 백업·외부 알림도 계속 동작한다.
 - 기본 HTTP 실행은 한 PC의 로컬 실습용이다. 쿠키는 같은 호스트의 포트 간 공유될 수 있다. 인증이 필요한 팀 환경은 전용 HTTPS 호스트와 전용 브라우저 프로필을 사용한다.
 
 ## 3. 승인된 서비스 지정하기
@@ -52,16 +54,16 @@ python launcher.py --db local/demo.sqlite3 --port 8040 --targets examples/target
 - TCP는 지정한 호스트와 단일 포트에 연결한 뒤 데이터를 보내지 않고 닫는다. 포트 연결 성공만으로 업무 성공을 보증할 수 없다. 네트워크 작업의 소켓 시간 제한은 3초다. DNS 조회와 여러 주소에 대한 연결 시도로 전체 경과 시간이 더 길어질 수 있다.
 - `--interval`은 2~300초, 기본 5초다. 대상별 전용 스레드가 순서대로 갱신하며, 느린 점검이 끝나기 전에 다음 요청을 중첩하지 않는다. `slow_ms`는 1~60,000ms, 기본 800ms다.
 - 기대 응답이 늦거나 기대값과 다른 500 미만 응답은 주의, 5xx 또는 연결 실패는 실패다. 첫 실패가 경보를 열고 정상 3회가 연속되어야 종료한다. 주의·실패, 재시작, 관측 공백은 성공 횟수의 연속성을 끊는다. 접수는 복구와 별도다.
-- 측정한 지 `max(12초, 설정 주기 × 3)`를 넘긴 값은 미확인으로 표시한다. 대상별 최근 360건을 DB에 남기고 화면은 최대 60건을 사용한다. 개별 대상의 설정이 바뀌면 새 이력으로 구분한다. 제거된 대상의 과거 데이터는 자동으로 지우지 않는다.
-- 화면에는 대상별 경보 최대 10건, 관리자에게 최근 감사 이벤트 100건을 표시한다. 감사 기록은 2,000건까지, 종료 경보는 새 경보를 열 때 최근 2,000건까지 정리한다. 별도 장기 보관 기능은 없다.
+- 측정한 지 `max(12초, 설정 주기 × 3)`를 넘긴 값은 미확인으로 표시한다. 대상별 최근 360건을 DB에 남기고 화면은 최대 60건을 사용한다. 이름·주소·기대 코드가 같고 지연 기준만 바뀌면 기존 경보를 이어 가며 새 표본에 `slow_ms`를 남긴다. 주소·이름·기대 코드가 바뀌면 새 대상으로 취급한다. 2.0에서 사용자 지정 기준을 썼다면 첫 3.0 기동에는 기존 대상 설정을 그대로 사용해야 과거 키를 자동으로 연결할 수 있다.
+- 화면에는 대상별 경보 최대 10건, 관리자에게 최근 감사 이벤트 100건을 표시한다. 감사 기록은 2,000건까지, 종료 경보는 새 경보를 열 때 최근 2,000건까지 정리한다. 운영 티켓과 처리 이력은 종료 경보 정리와 별개로 유지된다. 보관 정책에 따라 저장 공간을 점검한다.
 
 ## 4. 팀에서 HTTPS 접속 사용하기
 
 아래 값은 문법을 설명하는 예시다. 운영자가 승인한 실제 바인딩 IP와 인증서의 DNS 이름, 인증서 체인 파일과 비공개 키 경로로 교체한다. 인증서와 DNS를 자동 발급·설정하지 않는다. 로컬에서 첫 관리자를 이미 만들었다면 초기화 명령은 생략하고 같은 DB를 지정한다.
 
 ```sh
-python launcher.py --db local/team.sqlite3 --init-admin
-python launcher.py --db local/team.sqlite3 --bind 192.0.2.10 --port 8443 --server-name monitor.example.org --tls-cert /secure/fullchain.pem --tls-key /secure/privkey.pem --targets /secure/targets.json --no-browser
+python -X utf8 launcher.py --db local/team.sqlite3 --init-admin
+python -X utf8 launcher.py --db local/team.sqlite3 --bind 192.0.2.10 --port 8443 --server-name monitor.example.org --tls-cert /secure/fullchain.pem --tls-key /secure/privkey.pem --targets /secure/targets.json --no-browser
 ```
 
 - 첫 명령은 대화형 터미널에서 관리자 ID·비밀번호를 입력받는다. 명령줄이나 저장소에 비밀번호를 넣지 않는다. 둘째 명령은 별도 실행이다. 로컬 이외 바인딩은 인증서, 키, 서버 이름, 고정 포트와 기존 관리자 계정이 필요하다.
@@ -81,3 +83,66 @@ python launcher.py --db local/team.sqlite3 --bind 192.0.2.10 --port 8443 --serve
 | AI 판단 보류 | [판단 기준](ai.md)을 보고 해당 대상의 추가 증거를 확보한다. 복구 여부는 측정값으로 확인한다. |
 
 운영자에게 공유할 때는 시간대, 관측 시각, 허용된 별칭, 결과 코드와 영향 업무만 남긴다. 내부 원문과 계정 정보가 들어간 화면은 공개하지 않는다.
+
+## 6. 운영센터를 열고 티켓 처리하기
+
+다음 명령은 실습용 로컬 API와 TCP 포트만 검사한다. 같은 경로에 실습 기록이 있으면 기존 계정을 사용한다. 운영 대상 등록은 관리자의 승인을 받은 뒤 별도 설정 파일로 진행한다.
+
+```sh
+python -X utf8 launcher.py --db local/trial.sqlite3 --port 8040 --targets examples/targets.example.json --operations examples/operations.example.json
+```
+
+1. **인프라 지도**에서 [운영 설정 예제](../examples/operations.example.json)의 `edges`를 확인한다. 첫 이름이 호출자, 둘째 이름이 의존 대상이다. 128쌍까지 지정한다. 별칭이 실제 등록과 다르면 시작 단계에서 거절한다. 관계는 담당자가 정의한다.
+2. 실패가 발생하면 열린 경보와 같은 번호의 **장애 티켓**을 만든다. HTTP·TCP의 기본 등급은 Critical, 추가 연동은 Major다. 이전 버전에서 이관한 티켓은 Major로 시작한다. 반복 실패는 같은 티켓을 유지한다.
+3. 운영자가 접수하고 Critical·Major·Minor 중 하나와 조치 내용을 저장한다. 접수자와 현재 담당자는 달라질 수 있다. 버전이 바뀌어 409가 발생하면 이력을 새로 읽고 확인한다.
+4. 서버가 연속 정상 3회를 확인하면 복구 시각을 기록한다. 이후 담당자가 처리 결과를 적어 완료한다. 관제에서 제외한 대상의 미완료 티켓은 관리자만 보관할 수 있고, 보관만으로 복구 시각이 생기지 않는다. 화면에는 미완료 우선 최대 200건을 표시한다.
+5. **계획 점검**에는 별칭, 브라우저 현지 시각과 사유를 입력한다. 시작 시각은 포함하고 종료 시각은 제외한다. 동일 대상의 중복 예약은 거부하며 한 번에 최대 31일이다. 관측을 계속하면서 새 경보·복구와 가용률 집계에서 점검 표본을 뺀다. 취소 전 표본은 소급 변경하지 않는다.
+
+## 7. 알림 및 운영 보고서
+
+운영 정책은 UTF-8 JSON 한 파일에 담는다. [채널 구성 예](../examples/notify.example.json)의 필요한 항목만 [운영 설정](../examples/operations.example.json)에 합쳐 비공개 위치에 저장한다. `--operations`에 그 파일 경로를 준다. 각 환경변수에는 실제 실행 계정에서만 읽을 수 있도록 비밀값을 제공한다. 연동할 채널이 없으면 해당 필드를 빼 둔다.
+
+| 채널 | 필요한 설정 | 동작 확인 |
+|---|---|---|
+| Slack | `slack_env`가 참조하는 환경변수에 전용 HTTPS 웹훅 주소 | 호스트 `hooks.slack.com`, 경로 `/services/`로 시작 |
+| Discord | `discord_env`가 참조하는 환경변수에 전용 HTTPS 웹훅 주소 | 호스트 `discord.com`, 경로 `/api/webhooks/`로 시작 |
+| 이메일 | `email`에 SMTP 서버, 포트, 발신·수신 주소, 사용자명·암호의 환경변수 이름 | STARTTLS와 로그인 후 한 주소로 발송 |
+
+서버는 사건 번호, 등급, 대상 별칭과 발생·복구 구분을 보낸다. 알림에 적합한 별칭만 쓴다. 사건·단계·채널별 한 번만 발송 대기열에 넣고 실패하면 15·30·60·120초 간격으로 재시도를 예약한다. 총 5회 시도 후 실패 상태를 기록한다. 실제 발송 직후 DB 저장 전에 중단되면 재전송될 수 있다. 테스트에서는 외부 수신자 없이 전송 경로와 순서를 모의 검증했다.
+
+**운영 보고서**는 UTC 자정 기준 일간, 월요일 기준 주간, 달력 월간을 지원한다. 시작 시와 날짜가 바뀐 뒤 직전 완료 기간을 자동 저장한다. 현재 기간은 요청 시 계산한다. 이전에 서버를 꺼 두었던 모든 기간을 다시 만들지는 않는다. 집계와 보고서의 보존 기준은 400일이며 화면에서는 최근 확정 목록 100건을 제공한다.
+
+- 표본 가용률은 가용 표본 수를 유효 표본 수로 나눈 비율이다. `sla` 기본 목표는 99.9%다. 기대 코드의 느린 응답은 가용으로, 기대값과 다른 HTTP 응답은 불가용으로 계산한다. 미확인과 계획 점검은 별도 집계한다. 유효 표본이 없으면 판단을 보류한다. 서버 중단으로 수집하지 못한 시간을 역산하지 않으므로 계약상 시간 기준 가용률과 차이가 날 수 있다.
+- MTTR은 기간 안에 발생해 기간 안에 복구된 사건의 발생부터 복구 확인까지 걸린 평균 시간이다. MTBF에는 같은 대상의 직전 복구부터 다음 장애까지 해당 기간에서 계산할 수 있는 간격만 쓴다. 두 통계는 표본이 없으면 비워 둔다.
+- **AI 분석**의 운영자 확인값으로 두 감지 기준의 정밀도·재현율·오탐률·정확도를 비교한다. 같은 호스트·시각·지표의 중복 확인은 거절한다. [분석 한계와 합성 평가](intelligence.md)를 함께 읽는다.
+
+## 8. 저장소 선택과 백업 검증
+
+기본은 로컬 SQLite다. PostgreSQL을 사용하려면 추가 의존성을 설치한 뒤 전용 DB를 마련한다. `INFRASCOPE_DSN`에는 명시한 DB 이름과 접속 정보를 넣는다. 원격 연결에는 인증서와 호스트명을 검증하도록 연결 정책을 지정한다. 실행 계정에는 전용 `infrascope` 스키마와 내부 객체를 생성하고 읽고 쓸 권한이 필요하다. 기존 SQLite 자료는 자동 전환되지 않는다. 선택한 저장소에 수집기 한 개만 허용하며 PostgreSQL은 세션 잠금을 사용한다.
+
+```sh
+python -m pip install -r requirements-connectors.txt
+python -X utf8 launcher.py --postgres --check
+python -X utf8 launcher.py --postgres --init-admin
+python -X utf8 launcher.py --postgres --operations local/operations.json
+```
+
+빈 DB에서만 초기 관리자를 만든다. 마지막 명령은 직접 준비한 운영 정책이 있을 때 쓴다. 정책을 생략해도 실행할 수 있다. 인프라 연동 설정에서 PostgreSQL을 감시 대상으로 추가하는 작업은 저장소 선택과 독립적이다.
+
+**자동 백업**은 `backup_dir`을 지정하면 시작한다. 상대 경로는 프로그램의 작업 폴더 기준이다. 저장소마다 다른 전용 폴더를 사용하고 접근 권한을 제한한다. `backup_hours`는 1~168시간, 기본 24시간이다. 약 60초마다 다음 백업 시점이 됐는지 검사한다. 기존 파일을 자동 삭제하지 않으므로 보존 정책과 여유 공간을 운영자가 관리한다. 기본 정책에서는 자동 백업을 하지 않는다.
+
+**수동 백업과 복원 연습**은 소스 배포판의 가상환경에서 아래 두 쌍 중 하나를 사용한다. 백업 명령이 출력한 실제 파일명으로 다음 줄의 예시를 교체한다. 백업과 같은 폴더에 해당 파일의 `.sha256`도 함께 보관한다. 체크섬은 전송 손상 검사용이다. 출처가 확인된 백업만 사용한다.
+
+```sh
+python -X utf8 tools/backup_db.py --db local/trial.sqlite3 --backup local/sqlite-backups
+python -X utf8 tools/backup_db.py --db local/restored.sqlite3 --restore local/sqlite-backups/infrascope-YYYYMMDD-HHMMSS-ffffff.sqlite3
+```
+
+```sh
+python -X utf8 tools/backup_db.py --postgres --backup local/pg-backups
+python -X utf8 tools/backup_db.py --postgres --restore local/pg-backups/infrascope-YYYYMMDD-HHMMSS-ffffff.dump
+```
+
+- SQLite 복원은 존재하지 않는 새 경로가 필요하다. 앱 식별자, 무결성, 외래 키, 복사 후 체크섬을 검사한다.
+- PostgreSQL은 서버와 주 버전이 같은 [pg_dump](https://www.postgresql.org/docs/current/app-pgdump.html)와 [pg_restore](https://www.postgresql.org/docs/current/app-pgrestore.html)를 실행 경로에 준비한다. 백업 시 SQL 변환 가능 여부를 검사한다. 실제 복원에는 `INFRASCOPE_RESTORE_DSN`으로 원본과 구별되는 빈 DB를 지정한다. 복원 후 `infrascope.runs`를 조회한다. [격리 복원 검사](../tools/check_postgres.py)에서 전체 흐름을 확인할 수 있다.
+- 백업에는 계정·세션·운영 이력이 포함될 수 있다. 복구 연습은 격리된 환경에서 외부 알림과 운영 대상 연결을 끄고 진행한다. 운영과 분리한 뒤 계정, 메모, 티켓, 보고서를 대조한다. TLS 키, 접속 설정과 환경변수는 별도로 보관한다.

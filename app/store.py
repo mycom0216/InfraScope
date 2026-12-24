@@ -55,6 +55,8 @@ def encode(frame: dict) -> str:
 class Ledger:
     """요청별로 DB 연결을 열고 닫아 스레드 간 커넥션 공유를 피한다."""
 
+    backend = "SQLite"
+
     def __init__(self, path: Path, runs: dict):
         """DB 종류를 먼저 검사하고 기존 실습 시점과 작성 기록을 유지하면서 스키마를 확장한다."""
         self.path = path

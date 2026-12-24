@@ -1,0 +1,12 @@
+{
+  "slack_env":"INFRASCOPE_SLACK",
+  "discord_env":"INFRASCOPE_DISCORD",
+  "email":{
+    "host":"smtp.example.org",
+    "port":587,
+    "sender":"alerts@example.org",
+    "recipient":"operator@example.org",
+    "user_env":"INFRASCOPE_SMTP_USER",
+    "password_env":"INFRASCOPE_SMTP_PASSWORD"
+  }
+}

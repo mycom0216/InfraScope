@@ -22,6 +22,8 @@ from .schema import Contract
 from .store import Ledger, Conflict
 from .auth import Accounts, Credentials, Bootstrap, NewUser, Access, PasswordChange, LIFETIME
 from .live import Monitor
+from . import operations
+import time
 from .diagnosis import (predict, model_ready, facts_from_frame, facts_from_probe, facts_from_pod,
                         facts_from_deployment, facts_from_kube_error)
 
@@ -45,12 +47,13 @@ class Entry(Contract):
 
 
 def create_app(db_path: Path, *, capture: Path | None = None, read_only: bool = False,
-               targets=(), interval=5, kube=None, tls_host: str | None = None) -> FastAPI:
+               targets=(), interval=5, kube=None, tls_host: str | None = None,
+               connectors=None, policy=None, ledger=None) -> FastAPI:
     """하나의 실행기에 수집기 한 세트를 연결한다. 로그아웃해도 관제는 이어진다."""
     runs = catalog(capture)
-    ledger = Ledger(db_path,runs)
+    ledger = ledger or Ledger(db_path,runs)
     accounts = Accounts(ledger)
-    monitor = Monitor(ledger,targets,interval,kube)
+    monitor = Monitor(ledger,targets,interval,kube,connectors,policy)
     web = ROOT / "web"
     cookie = "__Host-InfraScope" if tls_host else "InfraScope"
     if tls_host and accounts.empty():
@@ -86,14 +89,16 @@ def create_app(db_path: Path, *, capture: Path | None = None, read_only: bool = 
             return denied(403,"출처가 일치하지 않습니다.")
         if request.headers.get("sec-fetch-site") == "cross-site" and request.method != "GET":
             return denied(403,"다른 사이트에서 보낸 요청입니다.")
-        public = path in ("/login","/api/login","/api/setup","/api/session","/health") or path.startswith("/static/")
+        public = path in ("/login","/api/login","/api/setup","/api/session","/health","/ready") or path.startswith("/static/")
         raw = request.cookies.get(cookie,"")
         actor = await run_in_threadpool(accounts.current,raw) if raw else None
         request.state.actor = actor
         if not public and not actor:
-            if path in ("/","/replay"):
+            if path in ("/","/replay","/ops"):
                 return RedirectResponse("/login",303,headers={"Cache-Control":"no-store"})
             return denied(401,"로그인이 필요합니다.")
+        if (path=="/ops" or path.startswith("/api/ops")) and not actor.operator:
+            return denied(403,"운영센터는 운영자 이상만 조회할 수 있습니다.")
         if path.startswith("/api/admin/") and (not actor or actor.role!="admin"):
             return denied(403,"관리자 권한이 필요합니다.")
         if request.method == "POST":
@@ -242,6 +247,19 @@ def create_app(db_path: Path, *, capture: Path | None = None, read_only: bool = 
                 "pods":[{**p,"diagnosis":predict(facts_from_pod(p))} for p in info["pods"]],
                 "deployments":[{**d,"diagnosis":predict(facts_from_deployment(d))} for d in info["deployments"]]}
 
+    @app.get("/ready")
+    def ready():
+        """프로세스 생존과 수집 가능 상태를 분리한다. 개별 고객 서비스 실패로 서버를 재시작하지 않는다."""
+        host = monitor.host
+        healthy = host is not None and 0<=time.time()-host["at"]<=monitor.ttl and "host" not in monitor.errors
+        try:
+            with ledger.connection() as db:
+                db.execute("SELECT 1 FROM accounts LIMIT 1").fetchone()
+            healthy = healthy and all(t.is_alive() for t in monitor.threads)
+        except Exception:
+            healthy = False
+        return JSONResponse({"ready":healthy},status_code=200 if healthy else 503)
+
     @app.get("/health")
     def health():
         """이 앱의 준비 상태다. WmsCore의 건강 여부와는 별개다."""
@@ -288,5 +306,6 @@ def create_app(db_path: Path, *, capture: Path | None = None, read_only: bool = 
         notes = ledger.history(rid)["notes"] if audience == "technical" else []
         return render_report(run, frame, audience, notes)
 
+    operations.install(app,monitor,web)
     app.mount("/static", StaticFiles(directory=web), name="assets")
     return app

@@ -1,0 +1,41 @@
+name: Infrastructure integration
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  protocols:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      PGUSER: postgres
+      PGDATABASE: is_lab
+      PGHOST: 127.0.0.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: python -m pip install -r requirements-dev.txt
+      - name: Start isolated fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          # 매번 별도 비밀번호를 만든다. 실제 조직의 접속 정보와 외부 수신자를 요구하지 않는다.
+          pw=$(openssl rand -hex 20)
+          echo "::add-mask::$pw"
+          export POSTGRES_PASSWORD="$pw" PGPASSWORD="$pw"
+          echo "PGPASSWORD=$pw" >> "$GITHUB_ENV"
+          echo "INFRASCOPE_DSN=host=127.0.0.1 dbname=is_lab user=postgres" >> "$GITHUB_ENV"
+          echo "INFRASCOPE_RESTORE_DSN=host=127.0.0.1 dbname=is_copy user=postgres" >> "$GITHUB_ENV"
+          docker run -d --name infrascope-pg -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD -e POSTGRES_DB=is_lab postgres:16
+          docker run -d --name infrascope-check -p 127.0.0.1:9090:9090 prom/prometheus:v3.5.0
+          for i in {1..30}; do pg_isready -q && break || sleep 1; done
+          createdb is_copy
+          pg_dump --version
+      - name: Exercise operational storage and isolated restore
+        run: python tools/check_postgres.py
+      - name: Check SNMPv3, TLS agent, PostgreSQL, Docker and Prometheus
+        if: always()
+        run: python tools/check_connectors.py --snmp --tls --postgres --docker --prometheus

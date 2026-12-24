@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 import hashlib
 import http.client
 import ipaddress
@@ -23,6 +24,8 @@ from fastapi import HTTPException
 from pydantic import Field, model_validator
 
 from .auth import audit, require_actor
+from . import operations as ops
+from .dispatch import Policy, deliver_one
 from .schema import Contract, unique_fields
 from .store import encode
 
@@ -172,18 +175,44 @@ def host_metrics(path: Path) -> dict:
     """서버 자체의 자원만 읽는다. 원격 서비스의 CPU나 디스크로 표시하지 않는다."""
     memory = psutil.virtual_memory()
     # 첫 호출에서도 이전 호출과의 차이를 가정하지 않고 150ms 구간을 직접 잰다.
-    return {"cpu":psutil.cpu_percent(interval=0.15),"ram":memory.percent,
-            "disk":psutil.disk_usage(str(path.parent)).percent,"at":time.time()}
+    disk = psutil.disk_usage(str(path.parent))
+    return {"cpu":psutil.cpu_percent(interval=0.15),"ram":memory.percent,"disk":disk.percent,
+            "disk_used":disk.used,"disk_total":disk.total,"disk_free":disk.free,"at":time.time()}
+
+
+@dataclass(frozen=True)
+class External:
+    """연동기는 결과만 전달한다. 별칭과 종류를 묶어 HTTP 점검과 같은 이름 공간을 분리한다."""
+
+    name: str
+    kind: str
+    slow_ms: int = 0
+
+    @property
+    def key(self):
+        return "ext-"+hashlib.sha256(encode([self.kind,self.name]).encode()).hexdigest()[:24]
 
 
 class Monitor:
     """대상별 단일 수집 루프를 둔다. 느린 대상 하나가 다른 대상의 갱신을 막지 않는다."""
 
-    def __init__(self, ledger, targets, interval, kube=None):
+    def __init__(self, ledger, targets, interval, kube=None, connectors=None, policy=None):
         """측정 대상과 최신 상태를 인스턴스마다 분리하고 기존 경보 이력을 보존한다."""
         if not 2<=interval<=300:
             raise ValueError("관제 주기는 2~300초입니다.")
         self.ledger, self.targets, self.interval, self.kube = ledger, targets, interval, kube
+        self.policy, self.connectors = policy or Policy(), connectors
+        self.extra = [External(x["name"],x["kind"]) for x in connectors.snapshot()] if connectors else []
+        if kube:
+            self.extra.append(External("Kubernetes","kubernetes"))
+        self.managed = {t.key:t for t in [*targets,*self.extra]}
+        names = {t.name for t in self.managed.values()}
+        if len({x.casefold() for x in names}) != len(targets)+len(self.extra):
+            raise ValueError("연동기와 서비스 별칭이 중복되었습니다.")
+        if any(x not in names for edge in self.policy.edges for x in edge):
+            raise ValueError("토폴로지의 이름과 등록된 대상을 확인하세요.")
+        self.report_day = None
+        self.last_backup = None
         self.stop = threading.Event()
         self.threads = []
         self.host = None
@@ -192,7 +221,7 @@ class Monitor:
         self.errors = set()
         self.lock = threading.Lock()
         with self.ledger.connection() as db:
-            db.executescript(SQL)
+            db.executescript(SQL+ops.SQL)
             db.execute("BEGIN IMMEDIATE")
             for t in targets:
                 # 2.0은 사용자 지정 지연 기준도 키에 넣었다. 정확히 일치한 과거 구성만
@@ -203,6 +232,7 @@ class Monitor:
                 db.execute("""UPDATE incidents SET target=? WHERE target=? AND (closed IS NOT NULL OR
                            NOT EXISTS (SELECT 1 FROM incidents WHERE target=? AND closed IS NULL))""",
                            (t.key,t.legacy_key,t.key))
+            ops.register(db,self.managed.values())
 
     def cycle(self, name, fn):
         """한 주기의 저장까지 성공해야 중단 표시를 해제한다. DB 장애 중에는 메모리에 남긴다."""
@@ -235,20 +265,61 @@ class Monitor:
         def system():
             """호스트 측정이 완성된 후에만 새 객체로 바꿔 절반만 갱신된 지표를 피한다."""
             self.host = host_metrics(self.ledger.path)
+            ops.telemetry(self.ledger,"host",self.host)
 
         def workloads():
             """워크로드 조회가 끝난 시간을 붙여 오래된 결과를 구별한다."""
             self.cluster = {**self.kube.snapshot(),"at":time.time()}
+            self.external(self.extra[-1],self.cluster)
 
+        def extensions():
+            """캐시가 이전 주기의 응답이면 record의 시각 비교가 중복 표본을 제거한다."""
+            for row in self.connectors.snapshot():
+                target = External(row["name"],row["kind"])
+                if target.key in self.managed and row["at"] is not None:
+                    self.cycle(target.key,lambda: self.external(target,row))
+
+        def housekeeping():
+            """UTC 자정 경과 후 첫 실행 때만 직전 기간의 보고서를 확정한다."""
+            day = int(time.time()//ops.DAY)
+            if self.report_day!=day:
+                ops.publish_reports(self.ledger,self.policy.sla)
+                self.report_day=day
+
+        def backups():
+            """복구 가능성 확인을 통과한 백업만 성공 시각에 반영한다."""
+            from .backup import automatic
+            if not self.last_backup or time.time()-self.last_backup>=self.policy.backup_hours*3600:
+                self.last_backup=automatic(self.ledger,Path(self.policy.backup_dir),self.policy.backup_hours)
+
+        if self.connectors:
+            self.connectors.start()
+            periodic("extensions",2,extensions)
+        if self.policy.channels:
+            periodic("notifications",1,lambda:deliver_one(self.ledger,self.policy))
+        if self.policy.backup_dir:
+            periodic("backup",60,backups)
+        periodic("reports",60,housekeeping)
         periodic("host",self.interval,system)
         if self.kube:
             periodic("kubernetes",30,workloads)
         for target in self.targets:
             periodic(target.key,self.interval,lambda t=target:self.record(t,probe(t),time.time()))
 
+    def external(self,target,row):
+        """외부 관측의 시각과 상태만 공통 경보에 넣는다. 전체 자원 목록이나 로그를 복사하지 않는다."""
+        point = dict(kind=target.kind,state=row["state"],summary=row.get("summary") or
+                     ("Kubernetes · "+row["state"]),code=None,ms=None,error=None,slow=False)
+        self.record(target,point,row["at"])
+        metrics = row.get("metrics",{})
+        if target.kind=="agent" and row["state"] in ("ok","warn") and "cpu" in metrics:
+            ops.telemetry(self.ledger,target.key,dict(metrics,at=row["at"]))
+
     def close(self):
         """종료 신호를 보낸 뒤 총 대기 시간을 제한한다."""
         self.stop.set()
+        if self.connectors:
+            self.connectors.close()
         limit = time.monotonic()+4
         for thread in self.threads:
             thread.join(max(0,limit-time.monotonic()))
@@ -257,6 +328,12 @@ class Monitor:
     def ttl(self):
         """응답이 비어 있거나 새 측정이 늦어져도 이전 값을 정상으로 연장하지 않는다."""
         return max(12,self.interval*3)
+
+    def freshness(self,target):
+        """각 연동기의 주기를 반영한다. 느린 장비의 두 정상 측정을 잘못 단절하지 않는다."""
+        if isinstance(target,External):
+            return self.connectors.ttl_for(target.name) if hasattr(self.connectors,"ttl_for") else 90
+        return self.ttl
 
     def record(self,target,p,at):
         """새 관측, 열린 경보와 연속 성공 횟수를 한 트랜잭션에서 갱신한다."""
@@ -268,6 +345,10 @@ class Monitor:
             previous = db.execute("SELECT at FROM samples WHERE target=? ORDER BY id DESC LIMIT 1",(key,)).fetchone()
             if previous and previous[0]>=at:
                 return
+            planned = ops.window_active(db,key,at)
+            ops.count_sample(db,key,at,p["state"],planned)
+            if planned:
+                p = dict(p,state="maintenance",observed=p["state"])
             db.execute("INSERT INTO samples(target,at,state,payload) VALUES (?,?,?,?)",
                        (key,at,p["state"],encode(dict(p,slow_ms=target.slow_ms))))
             db.execute("""DELETE FROM samples WHERE target=? AND id <=
@@ -275,17 +356,27 @@ class Monitor:
             active = db.execute("SELECT id,streak FROM incidents WHERE target=? AND closed IS NULL",(key,)).fetchone()
             if not active and p["state"]=="fail":
                 db.execute("INSERT INTO incidents(target,opened) VALUES (?,?)",(key,at))
+                ops.open_ticket(db,self.policy,target,p,at)
                 db.execute("""DELETE FROM incidents WHERE closed IS NOT NULL AND id IN
                     (SELECT id FROM incidents WHERE closed IS NOT NULL ORDER BY id DESC LIMIT -1 OFFSET 2000)""")
             elif active:
                 # 재시작이나 관측 공백을 사이에 둔 성공은 서로 연속되지 않는다.
-                contiguous = previous and previous[0]>=self.started and at-previous[0]<=self.ttl
+                # Kubernetes의 30초 주기를 일반 HTTP 기본값 5초와 섞지 않는다.
+                ttl = self.freshness(target)
+                contiguous = previous and previous[0]>=self.started and at-previous[0]<=ttl
+                if contiguous and active["streak"]:
+                    # 두 측정 사이에 짧은 계획 점검이 시작되고 끝난 경우에도 복구 횟수는 끊긴다.
+                    contiguous = not db.execute("""SELECT 1 FROM maintenance WHERE target=? AND starts<?
+                        AND ends>? AND (cancelled IS NULL OR (cancelled>starts AND cancelled>?)) LIMIT 1""",
+                        (key,at,previous[0],previous[0])).fetchone()
                 with self.lock:
                     interrupted = key in self.errors
                 prior = active["streak"] if contiguous and not interrupted else 0
                 streak = prior+1 if p["state"]=="ok" else 0
                 db.execute("UPDATE incidents SET streak=?,closed=? WHERE id=?",
                            (streak,at if streak>=3 else None,active["id"]))
+                if streak>=3:
+                    ops.recovered(db,self.policy,active["id"],target,at)
 
     def ack(self, actor, incident):
         """접수는 담당자를 표시할 뿐 실제 복구 조건에는 관여하지 않는다."""
@@ -295,12 +386,15 @@ class Monitor:
             db.execute("BEGIN IMMEDIATE")
             require_actor(db,actor,("operator","admin"))
             row=db.execute("SELECT target FROM incidents WHERE id=?",(incident,)).fetchone()
-            if not row or row[0] not in {t.key for t in self.targets}:
+            if not row or row[0] not in self.managed:
                 raise HTTPException(404,"현재 관제 중인 경보가 아닙니다.")
             cursor = db.execute("""UPDATE incidents SET ack_by=?,ack_at=? WHERE id=?
                 AND closed IS NULL AND ack_at IS NULL""",(actor.username,time.time(),incident))
             if cursor.rowcount!=1:
                 raise HTTPException(409,"이미 접수되었거나 종료된 경보입니다.")
+            db.execute("UPDATE tickets SET status='working',owner=?,version=version+1 WHERE incident=?",
+                       (actor.username,incident))
+            ops.add_event(db,incident,time.time(),actor.username,"ack","경보 접수")
             audit(db,actor.username,"incident.ack",str(incident))
 
     def snapshot(self, *, internal: bool, now=None) -> dict:

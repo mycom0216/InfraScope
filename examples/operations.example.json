@@ -1,0 +1,6 @@
+{
+  "sla": 99.9,
+  "edges": [["로컬 API","로컬 TCP"]],
+  "backup_dir": "local/backups",
+  "backup_hours": 24
+}

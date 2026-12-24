@@ -23,6 +23,9 @@ from app.kube import KubeClient
 from app.auth import Accounts, Credentials
 from app.scenarios import ROOT, catalog
 from app.store import Ledger
+from app.postgres import PostgresLedger, single_postgres
+from app.dispatch import load_policy
+from app.connectors import Connectors
 
 
 # 옵션 없는 실행은 브라우저와 서버 모두 루프백을 사용한다.
@@ -96,7 +99,22 @@ class LocalServer(uvicorn.Server):
             threading.Thread(target=_open_browser, args=(url,), daemon=True).start()
 
 
-def main(argv: list[str] | None = None) -> int:
+    async def on_tick(self,counter: int) -> bool:
+        """서비스 관리자의 중지 신호와 PostgreSQL 단일 실행 잠금을 웹 루프와 함께 확인한다."""
+        stop = getattr(self,"service_stop",None)
+        guard = getattr(self,"pg_guard",None)
+        if guard and counter%100==0:
+            # 잠금 세션이 끊기면 다른 인스턴스가 이미 수집 중일 수 있다. 중복 기록을 멈춘다.
+            import asyncio
+            try:
+                await asyncio.wait_for(asyncio.to_thread(guard.execute,"SELECT 1"),timeout=6)
+            except Exception:
+                self.guard_lost = True
+                return True
+        return bool(stop and stop.is_set()) or await super().on_tick(counter)
+
+
+def main(argv: list[str] | None = None, *, service_stop: threading.Event | None = None) -> int:
     """유효한 설정을 확인한 뒤에만 수집기와 웹 서버를 시작한다."""
     parser = argparse.ArgumentParser(description="Run InfraScope locally or serve a team over explicit HTTPS.")
     parser.add_argument("--port", type=int, default=0, help="TCP port (0 selects a free port).")
@@ -106,6 +124,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--capture", type=Path, metavar="JSON", help="Additional offline WmsCore capture.")
     parser.add_argument("--check", action="store_true", help="Check files, DB capability and port, then exit.")
     parser.add_argument("--init-admin",action="store_true",help="Create the first admin interactively, then exit.")
+    parser.add_argument("--postgres",action="store_true",help="Use PostgreSQL via INFRASCOPE_DSN instead of SQLite.")
+    parser.add_argument("--operations",type=Path,help="Operations policy, topology, notification and backup settings.")
+    parser.add_argument("--connectors",type=Path,help="Authorized infrastructure sources.")
     parser.add_argument("--targets",type=Path,help="Local JSON file of explicitly authorized health targets.")
     parser.add_argument("--interval",type=int,default=5,help="Service check interval, 2 to 300 seconds.")
     parser.add_argument("--kube-context",help="Explicit trusted kubectl context.")
@@ -131,11 +152,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         ipaddress.IPv4Address(args.bind)
         db_path = (args.db or default_db_path()).expanduser().resolve()
+        storage = PostgresLedger if args.postgres else Ledger
         if args.init_admin:
             # 비밀번호를 명령행 인수나 환경변수로 받지 않아 셸 기록에 넣지 않는다.
             if not sys.stdin.isatty():
                 raise ValueError("대화형 터미널에서 초기 관리자를 등록하세요.")
-            users = Accounts(Ledger(db_path,catalog()))
+            users = Accounts(storage(db_path,catalog()))
             if not users.empty():
                 raise ValueError("이미 등록된 관리자가 있습니다.")
             name = input("Admin ID (lowercase, 3-32 characters): ").strip()
@@ -162,8 +184,8 @@ def main(argv: list[str] | None = None) -> int:
             ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(args.tls_cert,args.tls_key)
         kube = KubeClient(args.kube_context,args.kube_namespace) if args.kube_context else None
         # 사전 점검은 임시 DB만 쓰므로 작동 중인 서버의 DB 잠금을 요구하지 않는다.
-        guard = nullcontext() if args.check else single_collector(db_path)
-        with guard, socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        guard = nullcontext() if args.check else single_postgres() if args.postgres else single_collector(db_path)
+        with guard as guard_handle, socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
             # Windows에서는 같은 주소와 포트를 다른 프로세스가 공유하지 않도록 한다.
             if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
                 listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
@@ -174,6 +196,8 @@ def main(argv: list[str] | None = None) -> int:
 
             # 서버는 웹 화면에서 지정한 임의 주소를 조회하지 않는다.
             targets = load_targets(args.targets) if args.targets else []
+            policy = load_policy(args.operations)
+            connectors = Connectors(args.connectors) if args.connectors else None
             if not targets and not tls:
                 targets = [SelfTarget(kind="http",name="InfraScope",url=f"http://127.0.0.1:{port}/health")]
             tls_host = None
@@ -200,15 +224,31 @@ def main(argv: list[str] | None = None) -> int:
                 db_path.parent.mkdir(parents=True, exist_ok=True)
                 runs = catalog(args.capture)
                 with tempfile.TemporaryDirectory(dir=db_path.parent) as tmp:
-                    Ledger(Path(tmp) / "probe.sqlite3", runs)
+                    from app.live import Monitor
+                    probe_db = Ledger(Path(tmp) / "probe.sqlite3", runs)
+                    Monitor(probe_db,targets,args.interval,kube,connectors,policy)
                 if kube:
                     result = kube.snapshot()
                     if result["error"]:
                         raise ValueError("Kubernetes 점검 실패 · " + result["error"])
+                if args.postgres:
+                    # 일반 시작과 달리 사전 점검에서 운영 테이블을 생성하거나 변경하지 않는다.
+                    from app.postgres import dsn, driver
+                    pg = driver()
+                    try:
+                        with pg.connect(dsn(),connect_timeout=5) as connection:
+                            connection.execute("SELECT 1")
+                    except pg.Error:
+                        raise ValueError("PostgreSQL 접속을 확인하세요.") from None
+                    print("OK | PostgreSQL connection")
                 print(f"OK | SQLite {sqlite3.sqlite_version} | {len(runs)} replays | {len(targets)} targets | AI | web | port {port} | temp DB")
                 return 0
             api = create_app(db_path,capture=args.capture,read_only=args.read_only,
-                             targets=targets,interval=args.interval,kube=kube,tls_host=tls_host)
+                             targets=targets,interval=args.interval,kube=kube,tls_host=tls_host,
+                             policy=policy,connectors=connectors,
+                             ledger=storage(db_path,catalog(args.capture)) if args.postgres else None)
+            if service_stop is not None and api.state.accounts.setup_code:
+                raise ValueError("서비스 실행 전 초기 관리자를 등록하세요.")
             if api.state.accounts.setup_code:
                 print(f"InfraScope setup code (15 min): {api.state.accounts.setup_code}",flush=True)
             config = uvicorn.Config(
@@ -226,6 +266,8 @@ def main(argv: list[str] | None = None) -> int:
                 log_level="warning",
             )
             server = LocalServer(config, open_browser=not args.no_browser)
+            server.service_stop = service_stop
+            server.pg_guard = guard_handle if args.postgres else None
             if tls_host:
                 server.address = f"https://{tls_host}"
             # 메인 스레드에서 실행해야 Uvicorn이 Ctrl+C를 받아 진행 중인 요청을
@@ -234,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
             # 대기할 수 있도록 같은 소켓을 미리 수신 대기 상태로 둔다.
             listener.listen(128)
             server.run(sockets=[listener])
-            return 0 if server.started else 1
+            return 0 if server.started and not getattr(server,"guard_lost",False) else 1
     except KeyboardInterrupt:
         return 0
     except (OSError, ValueError, sqlite3.Error) as exc:

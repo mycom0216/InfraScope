@@ -143,7 +143,7 @@ def probe(target: Target) -> dict:
             cls = http.client.HTTPSConnection if u.scheme=="https" else http.client.HTTPConnection
             conn = cls(u.hostname,u.port,timeout=3)
             try:
-                conn.request("GET",u.path or "/",headers={"User-Agent":"InfraScope/2","Connection":"close"})
+                conn.request("GET",u.path or "/",headers={"User-Agent":"InfraScope/3","Connection":"close"})
                 with conn.getresponse() as response:
                     code = response.status
                     if code != target.expected:
@@ -222,6 +222,11 @@ class Monitor:
         self.lock = threading.Lock()
         with self.ledger.connection() as db:
             db.executescript(SQL+ops.SQL)
+            # 이전 집계가 있는 경우에도 새 미확인 카운터를 안전하게 추가한다.
+            if self.ledger.backend=="PostgreSQL":
+                db.execute("ALTER TABLE rollups ADD COLUMN IF NOT EXISTS unknown_count BIGINT NOT NULL DEFAULT 0")
+            elif "unknown_count" not in {r[1] for r in db.execute("PRAGMA table_info(rollups)")}:
+                db.execute("ALTER TABLE rollups ADD COLUMN unknown_count INTEGER NOT NULL DEFAULT 0")
             db.execute("BEGIN IMMEDIATE")
             for t in targets:
                 # 2.0은 사용자 지정 지연 기준도 키에 넣었다. 정확히 일치한 과거 구성만
@@ -346,7 +351,10 @@ class Monitor:
             if previous and previous[0]>=at:
                 return
             planned = ops.window_active(db,key,at)
-            ops.count_sample(db,key,at,p["state"],planned)
+            # HTTP 401처럼 응답은 왔지만 기대한 성공이 아닌 경우를 SLA 가용으로 세지 않는다.
+            # 화면의 주의/장애 분류는 유지하여 인증 문제를 서버 중단으로 확대하지 않는다.
+            availability = "fail" if p.get("error")=="http_error" else p["state"]
+            ops.count_sample(db,key,at,availability,planned)
             if planned:
                 p = dict(p,state="maintenance",observed=p["state"])
             db.execute("INSERT INTO samples(target,at,state,payload) VALUES (?,?,?,?)",
@@ -418,7 +426,8 @@ class Monitor:
                 current = dict(kind=t.kind,state="unknown",code=None,error="unavailable",slow=False,ms=None) if stale else last
                 targets.append(dict(key=t.key,name=t.name,kind=t.kind,history=history,current=current,
                                     stale=stale,at=last["at"] if last else None,slow_ms=t.slow_ms))
-                for item in db.execute("SELECT * FROM incidents WHERE target=? ORDER BY id DESC LIMIT 10",(t.key,)):
+                for item in db.execute("""SELECT i.* FROM incidents i JOIN tickets t ON t.incident=i.id
+                    WHERE i.target=? AND t.status!='archived' ORDER BY i.id DESC LIMIT 10""",(t.key,)):
                     event = dict(item)
                     if not internal:
                         event.pop("ack_by")

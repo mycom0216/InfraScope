@@ -5,6 +5,10 @@ __pycache__/
 *.py[cod]
 *.db*
 *.sqlite*
+*.dump
+*.dump.sha256
+operations.json
+connectors.json
 *.lock
 *.log
 *.key

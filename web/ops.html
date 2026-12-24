@@ -77,7 +77,7 @@
       <select id="period" aria-label="보고서 기간"></select><button id="print">인쇄 · PDF</button><button id="download">JSON 저장</button>
     </div></div>
     <div id="report"></div>
-    <p class="hint secondary">UTC 기준 · 점검을 제외한 유효 측정 중 정상과 주의의 비율입니다. 미관측 시간은 추정하지 않습니다. MTTR은 기간 내 발생·복구된 사건의 평균 복구 시간이며 MTBF는 같은 대상의 복구부터 다음 장애 발생까지의 평균 간격입니다.</p>
+    <p class="hint secondary">UTC 기준 · 유효 측정 중 가용 비율입니다. 기대 코드 불일치는 비가용, 단순 지연은 가용으로 집계합니다. 점검과 미확인은 제외하고 미관측 시간은 추정하지 않습니다. MTTR은 기간 내 발생·복구된 사건의 평균 복구 시간이며 MTBF는 같은 대상의 복구부터 다음 장애 발생까지의 평균 간격입니다.</p>
   </section>
   <footer class="secondary" id="health"></footer>
 </main></body></html>

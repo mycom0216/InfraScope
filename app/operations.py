@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS maintenance (
 CREATE INDEX IF NOT EXISTS window_dates ON maintenance(target,ends);
 CREATE TABLE IF NOT EXISTS rollups (
     target TEXT NOT NULL, day INTEGER NOT NULL, total INTEGER NOT NULL DEFAULT 0,
-    good INTEGER NOT NULL DEFAULT 0, excluded INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(target,day)
+    good INTEGER NOT NULL DEFAULT 0, excluded INTEGER NOT NULL DEFAULT 0,
+    unknown_count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(target,day)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS reports (
     period TEXT NOT NULL, start INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(period,start)
@@ -121,10 +122,11 @@ def window_active(db, key, at):
 def count_sample(db, target, at, state, planned):
     """정상·주의 응답은 가용으로 계산한다. 수집 공백과 점검은 가용률 분모에 포함하지 않는다."""
     valid = not planned and state in ("ok","warn","fail")
-    db.execute("""INSERT INTO rollups(target,day,total,good,excluded) VALUES(?,?,?,?,?)
+    db.execute("""INSERT INTO rollups(target,day,total,good,excluded,unknown_count) VALUES(?,?,?,?,?,?)
         ON CONFLICT(target,day) DO UPDATE SET total=rollups.total+excluded.total,
-        good=rollups.good+excluded.good,excluded=rollups.excluded+excluded.excluded""",
-        (target,int(at//DAY)*DAY,int(valid),int(valid and state!="fail"),int(planned)))
+        good=rollups.good+excluded.good,excluded=rollups.excluded+excluded.excluded,
+        unknown_count=rollups.unknown_count+excluded.unknown_count""",
+        (target,int(at//DAY)*DAY,int(valid),int(valid and state!="fail"),int(planned),int(not valid and not planned)))
 
 
 def add_event(db, incident, at, actor, action, detail):
@@ -233,7 +235,7 @@ def bounds(period, at, previous=False):
 def report(db, period, at, goal, previous=False):
     """표본 기반 SLA와 복구시간 통계를 분리한다. 미복구·보관 건은 복구 평균에서 제외한다."""
     start,end = bounds(period,at,previous)
-    values = db.execute("""SELECT target,sum(total) AS n,sum(good) AS good,sum(excluded) AS skipped
+    values = db.execute("""SELECT target,sum(total) AS n,sum(good) AS good,sum(excluded) AS skipped,sum(unknown_count) AS missing
         FROM rollups WHERE day>=? AND day<? GROUP BY target ORDER BY target""",(start,end))
     names = {r["target"]:r["name"] for r in db.execute("SELECT target,name FROM registry")}
     services = []
@@ -241,7 +243,7 @@ def report(db, period, at, goal, previous=False):
         n,good = int(row["n"]),int(row["good"])
         rate = good*100/n if n else None
         services.append(dict(name=names.get(row["target"],"이전 대상"),total=n,good=good,
-                             excluded=int(row["skipped"]),availability=rate,
+                             excluded=int(row["skipped"]),unknown=int(row["missing"]),availability=rate,
                              met=rate>=goal if rate is not None else None))
     # 동일 대상에서 완결된 두 장애 구간 사이의 정상 운전 간격만 계산한다.
     # 첫 장애 이전과 마지막 장애 이후는 관측 경계가 불명확하므로 포함하지 않는다.

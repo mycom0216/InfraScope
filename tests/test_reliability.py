@@ -92,3 +92,57 @@ def test_error_can_also_be_slow(result,expected):
     assert item["slow"] and item["error"] and item["ms"]==1500
     candidates = ai.predict(ai.facts_from_probe(item))["candidates"]
     assert {x["key"] for x in candidates} == {expected, "latency"}
+
+
+def test_http_error_excluded_from_available_count(tmp_path):
+    """상태 표시와 SLA를 분리한다. 401과 정상 응답 지연은 같은 주의라도 의미가 다르다."""
+    from app.operations import report
+    ledger=Ledger(tmp_path/"trial.db",{})
+    monitor=Monitor(ledger,[target()],5)
+    at=1767225600
+    for n,sample in enumerate([dict(state="warn",error="http_error",code=401),
+                               dict(state="warn",error=None,code=200,slow=True),dict(state="unknown")]):
+        monitor.record(target(),sample,at+n)
+    with ledger.connection() as db:
+        item=report(db,"daily",at,99.9)["services"][0]
+        assert (item["total"],item["availability"],item["unknown"])==(2,50.0,1)
+
+
+def test_slow_intervals_are_independent(tmp_path):
+    """일반 5초 점검과 120초마다 오는 Agent 표본의 공백 기준을 구별한다."""
+    from types import SimpleNamespace
+    connectors=SimpleNamespace(snapshot=lambda:[dict(name="agent1",kind="agent")],ttl_for=lambda name:360)
+    monitor=Monitor(Ledger(tmp_path/"trial.db",{}),[],5,connectors=connectors)
+    node=monitor.extra[0]
+    for n,state in enumerate(["fail","ok","ok","ok"]):
+        monitor.external(node,dict(at=monitor.started+n*120,state=state))
+    with monitor.ledger.connection() as db:
+        assert db.execute("SELECT recovered FROM tickets").fetchone()[0]==monitor.started+360
+
+
+def test_readiness_distinguishes_collector_from_endpoint(tmp_path):
+    """업무 응답 장애가 정상 동작 중인 관제 서버를 재시작시키지 않도록 분리한다."""
+    import time
+    from app.main import create_app
+    from test_roles import Browser
+    app=create_app(tmp_path/"ready.db", targets=[target()])
+    browser=Browser(app)
+    m=app.state.monitor
+    assert browser.call("/ready").status_code==503
+    m.host={"at":time.time()}
+    m.record(target(),dict(state="fail"),time.time())
+    assert browser.call("/ready").status_code==200
+    m.host["at"]-=m.ttl+1
+    assert browser.call("/ready").status_code==503
+
+
+def test_runtime_model_reload_requires_admin(tmp_path):
+    """사용자 등급 검사를 거친 후에만 서버에 동봉된 모델을 다시 읽는다."""
+    from app.main import create_app
+    from test_roles import enroll,credential
+    app=create_app(tmp_path/"reload.db")
+    admin,_=enroll(app)
+    operator=admin.add(credential("operator3"),"operator")
+    url="/api/admin/model/reload"
+    assert operator.call(url,{}).status_code==403
+    assert admin.call(url,{}).json()=={"ready":True}

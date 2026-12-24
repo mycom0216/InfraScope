@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# 한국어 로그를 Windows와 Linux에서 같은 문자 집합으로 기록한다.
+env:
+  PYTHONUTF8: "1"
 
 jobs:
   check:

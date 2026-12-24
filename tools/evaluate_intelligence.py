@@ -38,6 +38,8 @@ def evaluate() -> dict:
 
 
 if __name__ == "__main__":
+    # Windows의 리디렉션된 출력이 지역 코드 페이지여도 JSON의 한글을 보존한다.
+    sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="합성 시나리오의 혼동 행렬이 기준과 같은지 검사")
     options = parser.parse_args()

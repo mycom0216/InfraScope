@@ -23,6 +23,8 @@ def main():
     cmd = [sys.executable, "-m", "PyInstaller", "--onefile", "--console", "--noupx",
            "--noconfirm", "--name", "InfraScope", "--log-level", "WARN",
            "--distpath", str(out), "--specpath", str(scratch), "--workpath", str(scratch / "tree")]
+    # Windows 지역 설정과 무관하게 MIB 모듈과 한글 로그를 UTF-8로 읽고 쓴다.
+    cmd.extend(("--python-option","X utf8"))
     # Uvicorn은 이 모듈들을 이름으로 불러온다. 빌드 시 자동 분석에서 빠질 수 있다.
     for module in ("uvicorn.loops.asyncio","uvicorn.protocols.http.h11_impl","uvicorn.lifespan.on"):
         cmd.extend(("--hidden-import",module))

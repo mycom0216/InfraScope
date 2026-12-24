@@ -209,8 +209,8 @@ async function report(){
     const entry=el('div','','line sheet');
     entry.append(...values.map(v=>el('span',String(v))));rows.append(entry);
   }
-  row(['대상','유효 표본','점검 제외','가용률','목표']);
-  for(const s of item.services)row([s.name,s.total,s.excluded,s.availability==null?'—':s.availability.toFixed(3)+'%',
+  row(['대상','유효 표본','점검 / 미확인','가용률','목표']);
+  for(const s of item.services)row([s.name,s.total,s.excluded+' / '+(s.unknown??'—'),s.availability==null?'—':s.availability.toFixed(3)+'%',
                                    s.met==null?'자료 없음':s.met?'달성':'미달']);
   if(!item.services.length)rows.append(line('기간 내 관측이 없습니다.'));
   board.replaceChildren(el('strong',day(item.start)+' ~ '+day(item.end-1)+' UTC'),metrics,rows);

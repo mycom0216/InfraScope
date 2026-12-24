@@ -1,0 +1,63 @@
+[
+  {
+    "name": "로컬 테스트 Agent",
+    "kind": "agent",
+    "host": "127.0.0.1",
+    "port": 9128,
+    "https": false,
+    "token_env": "INFRASCOPE_AGENT_TOKEN",
+    "interval": 10,
+    "warn_pct": 90
+  },
+  {
+    "name": "로컬 지표",
+    "kind": "prometheus",
+    "host": "127.0.0.1",
+    "port": 9090,
+    "https": false,
+    "metric": "up",
+    "labels": {"job": "prometheus", "instance": "localhost:9090"}
+  },
+  {
+    "name": "관리 인터페이스",
+    "kind": "snmpv3",
+    "host": "127.0.0.1",
+    "port": 1161,
+    "user": "infraobserver",
+    "auth_env": "INFRASCOPE_SNMP_AUTH",
+    "priv_env": "INFRASCOPE_SNMP_PRIV",
+    "if_index": 1
+  },
+  {
+    "name": "로컬 수신",
+    "kind": "syslog",
+    "bind": "127.0.0.1",
+    "source": "127.0.0.1",
+    "port": 5514
+  },
+  {
+    "name": "실습 인증서",
+    "kind": "tls",
+    "host": "127.0.0.1",
+    "port": 8443,
+    "warn_days": 30
+  },
+  {
+    "name": "실습 DB",
+    "kind": "postgres",
+    "host": "127.0.0.1",
+    "port": 5432,
+    "database": "demo",
+    "user": "observer",
+    "password_env": "INFRASCOPE_PG_PASSWORD",
+    "warn_ms": 800
+  },
+  {
+    "name": "컨테이너 프록시",
+    "kind": "docker",
+    "host": "127.0.0.1",
+    "https": false,
+    "port": 9237,
+    "container": "infrascope-check"
+  }
+]

@@ -1,0 +1,5 @@
+# SNMPv3 authPriv와 읽기 전용 PostgreSQL 상태 수집에만 필요하다.
+# 단독 Agent는 서버의 기본 requirements.txt 패키지로 실행할 수 있다.
+pysnmp==7.1.38
+cryptography==51.0.1
+psycopg[binary]==3.3.11

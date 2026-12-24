@@ -223,7 +223,9 @@ def facts_from_pod(pod: dict) -> list[str]:
 def facts_from_deployment(d: dict) -> list[str]:
     """의도적인 0개 배포를 장애로 해석하지 않는다."""
     # 새 사양이 반영되기 전의 수치, 의도적인 중지·삭제는 장애의 근거가 아니다.
-    if d.get("rollout") in ("pending","deleting","paused","scaled"):
+    # 정상 롤링 업데이트 중에도 복제본 수는 잠시 목표보다 작을 수 있다.
+    # 가용 수와 상태는 그대로 표시하되 전환 중의 수치만으로 원인 후보를 내지 않는다.
+    if d.get("rollout") in ("pending","deleting","paused","scaled","updating"):
         return []
     if d.get("state") not in ("warn","fail") or d.get("desired",0) <= 0:
         return []

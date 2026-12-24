@@ -156,6 +156,12 @@ def check_ops(page, screenshots):
     page.locator('a[href="#network"]').click()
     expect(page.locator(".edge")).to_have_count(2)
     expect(page.locator("#nodes .node")).to_have_count(3)
+    # 데스크톱 지도에서 패널이 한 열 너비로 수축하면 화면 오른쪽이 비어 버린다.
+    # 단순 개수 검사와 별도로 카드와 연결도가 부모 너비를 실제로 쓰는지 확인한다.
+    expect(page.locator("#network")).to_be_visible()
+    assert page.locator("#network").evaluate(
+        "map => [...map.children].every(box => box.clientWidth >= map.clientWidth * 0.95)"
+    )
     if screenshots:
         (screenshots/"network.png").write_bytes(page.screenshot(full_page=True))
     page.locator('a[href="#analysis"]').click()

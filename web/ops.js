@@ -8,6 +8,7 @@ const labels={ok:'정상',fail:'실패',warn:'주의',unknown:'미확인',mainte
   daily:'일간',weekly:'주간',monthly:'월간'};
 let session, data, selected, reportData, revision=0, activeTab, taskSeq=0, resultSeq=0;
 
+// 수집한 별칭과 담당자 메모를 HTML로 해석하지 않도록 한 곳에서 텍스트 노드를 만든다.
 function el(tag,text='',cls=''){
   const node=document.createElement(tag);
   node.className=cls;node.textContent=text;return node;
@@ -15,6 +16,7 @@ function el(tag,text='',cls=''){
 function badge(state,label){
   return el('span',label||labels[state]||state,'badge '+state);
 }
+// 사람이 보는 시각은 브라우저 시간대, 보고서 기간의 날짜는 UTC 기준이다.
 function stamp(seconds){
   return seconds?new Date(seconds*1000).toLocaleString('ko-KR',{hour12:false}):'—';
 }
@@ -42,6 +44,8 @@ function guarded(action){
 function button(title,action){
   const b=el('button',title); b.type='button'; b.onclick=guarded(action);return b;
 }
+// 본문이 있는 변경 요청에만 세션의 CSRF 토큰을 붙인다.
+// 권한의 최종 검사는 서버의 공통 미들웨어와 쓰기 트랜잭션이 맡는다.
 async function api(path,body){
   const options={cache:'no-store',signal:AbortSignal.timeout(12000)};
   if(body!==undefined){
@@ -100,6 +104,7 @@ async function showTicket(ticket){
   status.value=!ticket.managed && session.role==='admin'?'archived':'working';
   form.elements.detail.value='';
 }
+// 필터가 바뀌면 현재 목록에 남은 선택을 유지한다. 빠졌다면 맨 앞 사건부터 확인한다.
 async function tickets(){
   const queue=$('queue'), filter=$('filter').value;
   const rows=data.tickets.filter(t=>filter==='all'||(filter==='active'?!t.finished:t.finished));
@@ -160,7 +165,10 @@ function plans(){
   }
   if(!data.windows.length)$('plans').append(line('진행 중이거나 예정된 점검이 없습니다.'));
 }
+// 평가 분모가 없는 상태를 0%로 표현하면 실제 오탐이 한 건도 없다는 오해를 줄 수 있다.
 function pct(v){return v==null?'—':(v*100).toFixed(1)+'%';}
+// 사용자가 조회할 호스트를 바꿀 때 이전 요청이 늦게 도착해도 덮어쓰지 않는다.
+// 검토 결과에는 관측 시각과 정상 여부만 보내고 판정 근거는 서버에서 다시 계산한다.
 async function analysis(){
   const seq=++resultSeq, source=$('source').value;
   const args=new URLSearchParams({source,q:$('query').value.trim()});
@@ -215,6 +223,7 @@ async function report(){
   if(!item.services.length)rows.append(line('기간 내 관측이 없습니다.'));
   board.replaceChildren(el('strong',day(item.start)+' ~ '+day(item.end-1)+' UTC'),metrics,rows);
 }
+// 탭 이동 도중 여러 응답이 돌아올 수 있다. 최신 요청만 전체 화면과 선택 목록을 바꾼다.
 async function refresh(){
   const seq=++revision;
   const page=location.hash.slice(1);
@@ -244,6 +253,7 @@ async function refresh(){
     await report();
   }
 }
+// 세션을 먼저 확인한 뒤 폼을 연결한다. 편집 시 수신했던 버전을 함께 보내 동시 수정 충돌을 감지한다.
 async function start(){
   session=await api('/api/session');
   if(!session.authenticated||session.role==='viewer'){location.replace('/');return;}

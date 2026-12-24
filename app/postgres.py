@@ -30,9 +30,11 @@ class Record(tuple):
     """위치, 열 이름, dict 변환을 모두 지원해 양쪽 저장소의 반환 형태를 일치시킨다."""
 
     def keys(self):
+        """dict(row)가 조회할 열 순서를 커서가 반환한 순서로 알려 준다."""
         return self.columns
 
     def __getitem__(self,key):
+        """숫자와 슬라이스는 tuple에 넘기고 문자열만 해당 열 번호로 바꾼다."""
         return super().__getitem__(self.columns.index(key) if isinstance(key,str) else key)
 
 
@@ -40,6 +42,7 @@ def records(cursor):
     """매 행마다 열 목록을 재구성하지 않고 같은 결과 집합에서 한 번 계산한다."""
     columns = tuple(c.name for c in cursor.description or ())
     def make(values):
+        """현재 결과의 열 목록을 각 행과 연결한다. 다른 쿼리의 열 이름과 섞이지 않는다."""
         item = Record(values)
         item.columns = columns
         return item

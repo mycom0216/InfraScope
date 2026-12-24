@@ -4,7 +4,10 @@
 #pages a{border:0;border-radius:9px;padding:9px 16px;color:var(--ink);background:#e6eeee}
 #pages a[aria-current]{color:white;background:#11594f}
 #pages a:hover{box-shadow:inset 0 0 0 2px #69ad9d}
-.workspace{align-items:start}.workspace .panel,.stack,#report{min-width:0}
+/* 두 열 화면은 패널 상단을 맞추고, 인프라 지도는 폭 전체에 연결선과 장비 카드를 배치한다. */
+.workspace.split{align-items:start}
+#network{align-items:stretch}
+.workspace .panel,.stack,#report{min-width:0}
 #queue,#history,#channels,#plans,#edges,#series,#logs,#scores,#similar,#manual,#report{margin-top:15px}
 #history,#manual,#queue{max-height:480px;overflow:auto}
 #manual{white-space:pre-line;line-height:1.8}

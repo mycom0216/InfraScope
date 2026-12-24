@@ -120,7 +120,11 @@ def window_active(db, key, at):
 
 
 def count_sample(db, target, at, state, planned):
-    """정상·주의 응답은 가용으로 계산한다. 수집 공백과 점검은 가용률 분모에 포함하지 않는다."""
+    """호출부가 기대 코드 불일치를 실패로 바꾼 뒤 남은 정상·주의를 가용으로 센다.
+
+    수집 공백과 계획 점검은 분모에서 뺀다. 별도 계수는 도착한 미확인·점검 표본 수다.
+    서버가 아예 꺼진 동안 들어오지 않은 표본까지 역산하지 않는다.
+    """
     valid = not planned and state in ("ok","warn","fail")
     db.execute("""INSERT INTO rollups(target,day,total,good,excluded,unknown_count) VALUES(?,?,?,?,?,?)
         ON CONFLICT(target,day) DO UPDATE SET total=rollups.total+excluded.total,
@@ -356,7 +360,7 @@ def overview(monitor, actor):
                 state="maintenance"
             nodes.append(dict(key=key,kind=t.kind,name=t.name,state=state,at=last["at"] if last else None,
                               metrics=live.get("metrics",{}),summary=live.get("summary","")))
-        # 미결 사건이 완료 목록에 밀리지 않도록 먼저 정렬하고 별도로 과거 목록을 열 수 있다.
+        # 미결 사건이 완료 목록에 밀리지 않도록 먼저 정렬한다. 화면 필터는 이 200건 안에서 동작한다.
         tasks = [dict(dict(r),managed=r["target"] in monitor.managed) for r in db.execute("""
             SELECT t.*,COALESCE(r.name,'이전 대상') AS name FROM tickets t LEFT JOIN registry r
             ON t.target=r.target ORDER BY (finished IS NOT NULL),incident DESC LIMIT 200""")]

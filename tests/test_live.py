@@ -33,6 +33,9 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.paths.append(self.path)
+        # 지정한 경우에만 응답 헤더 전송을 늦춘다. 실제 소켓 경로에서 지연과 오류를 함께 만든다.
+        if delay := getattr(self.server, "delay", 0):
+            time.sleep(delay)
         self.send_response(self.server.code)
         self.send_header("X-Internal", "TEST-HEADER")
         if self.server.code == 302:
@@ -112,6 +115,16 @@ def test_http_changes_and_redirects_do_not_leak(web, db):
     result = json.dumps(snap) + str(payloads)
     for value in ("TEST-HEADER", "internal-lab", "unexpected", LOCAL):
         assert value not in result
+
+    # 이전 버전은 오류 응답이 늦어도 slow=False로 기록했다. 이 때문에 학습 평가에서만
+    # 나오던 '게이트웨이 오류와 지연' 조합이 실제 HTTP 수집·저장·추론까지 이어지는지 검사한다.
+    from app.diagnosis import facts_from_probe, predict
+    server.delay, server.code = 0.1, 502
+    stricter = target.model_copy(update={"slow_ms":50})
+    monitor.record(stricter, probe(stricter), monitor.started+len(codes)+1)
+    current = monitor.snapshot(internal=True, now=monitor.started+len(codes)+2)["targets"][0]["current"]
+    assert current["state"] == "fail" and current["code"] == 502 and current["slow"]
+    assert {c["key"] for c in predict(facts_from_probe(current))["candidates"]} == {"gateway","latency"}
 
 
 def test_tcp_connects_without_data():

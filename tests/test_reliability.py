@@ -67,6 +67,17 @@ def test_rollout_failure_despite_available_service():
     row = _deployment(dict(metadata=dict(generation=2), spec=dict(replicas=1), status=status))
     assert row["state"]=="fail" and row["available"]==1 and row["rollout"]=="deadline"
 
+    # 같은 세대에서 배포가 진행 중인 경우와 명시적인 실패 조건을 구분한다.
+    # 기존 버전이 일부 요청을 받을 수 있어도 새 버전의 배포 성공으로 해석하면 안 된다.
+    status["conditions"] = [dict(type="Progressing", status="True", reason="ReplicaSetUpdated")]
+    updating = _deployment(dict(metadata=dict(generation=2), spec=dict(replicas=2), status=status))
+    assert updating["state"]=="warn" and updating["rollout"]=="updating"
+    assert not ai.facts_from_deployment(updating)
+    status["conditions"] = [dict(type="ReplicaFailure", status="True")]
+    failed = _deployment(dict(metadata=dict(generation=2), spec=dict(replicas=2), status=status))
+    assert failed["rollout"]=="failed" and failed["state"]=="fail"
+    assert "deployment_unavailable" in ai.facts_from_deployment(failed)
+
 
 @pytest.mark.parametrize("metadata", [{"generation":2}, {"generation":1,"deletionTimestamp":"now"}])
 def test_transitional_deployment_is_not_diagnosed(metadata):

@@ -1,0 +1,79 @@
+name: Kubernetes reader
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  kind:
+    name: Namespace reader on disposable kind
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Create isolated cluster and fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export KUBECONFIG="$RUNNER_TEMP/is-admin"
+          kind version
+          kind create cluster --name infra-ci --wait 120s --kubeconfig "$KUBECONFIG"
+          kubectl --context kind-infra-ci create namespace infrascope-demo
+          kubectl --context kind-infra-ci apply -f deploy/kubernetes/reader.yaml
+
+          # kind에 이미 적재된 이미지만 사용한다. CI에 사용자 클러스터 정보는 필요 없다.
+          image=$(docker exec infra-ci-control-plane crictl images -o json |
+            jq -er '[.images[].repoTags[]? | select(test("^registry[.]k8s[.]io/pause:[0-9.]+$"))][0]')
+          sed "s|PAUSE_IMAGE|$image|g" deploy/kubernetes/ci-fixture.yaml |
+            kubectl --context kind-infra-ci apply -f -
+          kubectl --context kind-infra-ci -n infrascope-demo rollout status deployment/sample --timeout=120s
+
+      - name: Prepare namespace-only credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export KUBECONFIG="$RUNNER_TEMP/is-admin"
+          # 토큰은 로그·인수·저장소에 포함하지 않는다. 조회 도구에는 관리자 인증서를 전달하지 않는다.
+          kubectl --context kind-infra-ci -n infrascope-demo create token infrascope-reader --duration=10m > "$RUNNER_TEMP/is-token"
+          server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+          ca=$(kubectl config view --minify --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')
+          test -n "$ca"
+          test -n "$server"
+          jq -n --arg ca "$ca" --arg server "$server" --arg tokenFile "$RUNNER_TEMP/is-token" '
+            {apiVersion:"v1",kind:"Config",
+             clusters:[{name:"kind",cluster:{server:$server,"certificate-authority-data":$ca}}],
+             users:[{name:"reader",user:{tokenFile:$tokenFile}}],
+             contexts:[{name:"infrascope-ci-reader",context:{cluster:"kind",user:"reader"}}],
+             "current-context":"infrascope-ci-reader"}' > "$RUNNER_TEMP/is-reader.json"
+
+      - name: Test read-only scope and mixed workload states
+        shell: bash
+        run: |
+          set -euo pipefail
+          export KUBECONFIG="$RUNNER_TEMP/is-reader.json"
+          # 실제 변경·비밀 조회 요청 없이 SelfSubjectAccessReview로 권한을 확인한다.
+          for permission in 'list secrets' 'get pods' 'patch deployments.apps' 'delete pods'; do
+            read -r verb resource <<< "$permission"
+            answer=$(kubectl --context infrascope-ci-reader -n infrascope-demo auth can-i "$verb" "$resource" || true)
+            test "$answer" = no
+          done
+          answer=$(kubectl --context infrascope-ci-reader -n infrascope-demo auth can-i get pods --subresource=log || true)
+          test "$answer" = no
+          python tools/kube_smoke.py
+
+      - name: Clean up the disposable cluster
+        if: always()
+        shell: bash
+        run: |
+          export KUBECONFIG="$RUNNER_TEMP/is-admin"
+          kind delete cluster --name infra-ci
+          rm -f -- "$RUNNER_TEMP/is-admin" "$RUNNER_TEMP/is-token" "$RUNNER_TEMP/is-reader.json"

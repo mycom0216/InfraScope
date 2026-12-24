@@ -1,0 +1,59 @@
+# GitHub Actions가 만든 일회용 kind 클러스터에서만 쓰는 무통신 Pod다.
+# 노드에 적재된 pause 이미지를 사용하며 웹 애플리케이션으로 간주하지 않는다.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sample
+  namespace: infrascope-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sample
+  template:
+    metadata:
+      labels:
+        app: sample
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: sample
+          image: PAUSE_IMAGE
+          imagePullPolicy: Never
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sample
+  namespace: infrascope-demo
+spec:
+  selector:
+    app: sample
+  ports:
+    - port: 8080
+      targetPort: 8080
+---
+# 존재하지 않는 노드 라벨을 요구하도록 해 예약 실패를 재현한다.
+# 네트워크 요청이나 이미지 다운로드 없이 Pending 상태가 된다.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: unscheduled
+  namespace: infrascope-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: unscheduled
+  template:
+    metadata:
+      labels:
+        app: unscheduled
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        infrascope.example/fixture: absent
+      containers:
+        - name: unscheduled
+          image: PAUSE_IMAGE
+          imagePullPolicy: Never

@@ -15,6 +15,7 @@
     <div class="row"><span id="stamp" class="secondary" aria-live="polite"></span><button id="reload">새로고침</button></div>
   </div>
   <div id="notice" role="alert" hidden></div>
+  <!-- 수집 주기와 화면 갱신 주기가 다르므로 서버가 측정한 시각을 대상마다 표시한다. -->
   <section id="overview" hidden>
     <div class="metrics" id="metrics"></div>
     <div class="split">
@@ -36,6 +37,7 @@
     </div>
     <p class="secondary hint">CPU·메모리·디스크는 InfraScope 실행 호스트 기준입니다. 관제 대상은 시작할 때 지정한 설정 파일에서 읽습니다.</p>
   </section>
+  <!-- Kubernetes의 서버 조회 결과와 선택한 리소스의 AI 근거를 나란히 배치한다. -->
   <section id="kube" hidden>
     <div id="cluster-info"></div>
     <div class="split">
@@ -43,10 +45,11 @@
       <section id="kube-ai" class="panel ai-box"></section>
     </div>
   </section>
+  <!-- 관리자만 여는 탭이다. 실제 계정·감사 데이터는 인증된 API를 통해 채운다. -->
   <section id="accounts" hidden>
     <div class="split"><section class="panel"><h2>사용자 권한</h2><div id="members"></div></section>
     <section class="panel"><h2>계정 추가</h2>
-      <form id="register">
+      <form id="register" method="post">
         <label>아이디<input name="username" required minlength="3" maxlength="32" pattern="[a-z][a-z0-9_.\-]{2,31}" placeholder="영문 소문자로 시작하는 3~32자" autocomplete="off"></label>
         <label>비밀번호<input type="password" name="password" required minlength="12" maxlength="128" placeholder="12~128자" autocomplete="new-password"></label>
         <label>역할<select name="role"><option value="viewer">조회자</option><option value="operator">운영자</option><option value="admin">관리자</option></select></label>
@@ -57,7 +60,7 @@
     <section class="panel audit-panel"><h2>감사 기록</h2><div id="audit"></div></section>
   </section>
 </main>
-<dialog id="settings"><form id="password-form">
+<dialog id="settings"><form id="password-form" method="post">
   <div class="flex"><h2>내 비밀번호 변경</h2><button id="close" type="button">닫기</button></div>
   <label>현재 비밀번호<input type="password" name="current" autocomplete="current-password" required minlength="12" maxlength="128"></label>
   <label>새 비밀번호<input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="128"></label>

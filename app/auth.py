@@ -128,6 +128,7 @@ class Accounts:
     """초기 관리자 생성, 로그인, 세션 폐기와 계정 관리를 한 저장소에서 처리한다."""
 
     def __init__(self, ledger):
+        """프로세스마다 별도의 세션 검증 보조 키와 초기 코드 유효 시간을 준비한다."""
         self.ledger = ledger
         self.key = secrets.token_hex(32)
         self.setup_code = secrets.token_urlsafe(24) if self.empty() else None

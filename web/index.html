@@ -113,6 +113,7 @@
         </section>
       </section>
 
+      <!-- 재생 위치가 바뀔 때 해당 프레임의 증거만 표시한다. -->
       <section id="replay-ai" class="panel ai-box" aria-label="시점별 AI 원인 후보"></section>
       <div class="lower">
         <section class="panel evidence" id="evidence" aria-labelledby="evidence-heading">
@@ -131,7 +132,7 @@
             <h2 id="notes-heading"><span data-icon="note"></span>작업 기록</h2>
             <span class="small" id="note-count"></span>
           </div>
-          <form id="note-form" hidden>
+          <form id="note-form" method="post" hidden>
             <div class="note-meta">
               <label class="sr-only" for="action">기록 유형</label>
               <div class="select-wrap">

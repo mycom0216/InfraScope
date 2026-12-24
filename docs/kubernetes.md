@@ -60,6 +60,8 @@ python launcher.py --kube-context infrascope-reader --kube-namespace infrascope-
 
 [2026년 12월 24일 CI 실험](https://github.com/mycom0216/InfraScope/actions/runs/51545015632/job/159302898228)에서 Ubuntu의 kind v0.33.0을 사용했다. 조회 전용 계정이 정상 Pod 1개, 예약할 수 없는 Pod 1개, Deployment 2개와 Service 1개를 구분했다. 같은 계정이 다른 네임스페이스를 조회했을 때 `forbidden`과 빈 목록을 반환했고, 실습용 클러스터 정리까지 통과했다.
 
+[2.0 통합 검사 결과](https://github.com/mycom0216/InfraScope/actions/runs/51547032098/job/159309605115)에서 비로그인 요청 401, 조회자 요청 200, 조회자의 관리자 목록 요청 403을 확인했다. 배치 불가 Pod의 근거 연결과 정상 Pod에서의 판단 보류도 통과했다.
+
 `python -m pytest -q tests/test_kube.py`는 모의 응답을 넣어 명령 구조, 오류 처리, 과도한 응답, 현재 상태 분류와 민감 정보 제외를 검사한다. 실제 클러스터 접속 검증은 [Kubernetes reader 워크플로](../.github/workflows/kubernetes.yml)의 [실행 기록](https://github.com/mycom0216/InfraScope/actions/workflows/kubernetes.yml)에서 별도로 확인한다.
 
 이 작업은 Ubuntu에 [일회용 kind 클러스터](https://kind.sigs.k8s.io/docs/user/quick-start/)를 생성한다. 준비 단계에서 전용 네임스페이스와 조회 전용 역할, 정상 배치 가능한 Pod와 의도적으로 예약할 수 없는 Pod, Deployment 두 개, Service 한 개를 만든다. 테스트 Pod는 포트에 응답하는 업무 서버 역할을 하지 않는다.

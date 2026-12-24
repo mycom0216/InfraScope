@@ -184,6 +184,7 @@ def seed_history(db_file: Path, port: int, token: str) -> None:
 def stock_roundtrip(port: int, token: str) -> dict[str, int]:
     """실제 API로 입고, 주문, 출하를 수행하고 각 단계의 상태와 마지막 원장을 확인한다."""
     def balance() -> int:
+        """실습 품목이 여러 위치로 나뉠 수 있어 해당 품목의 재고 행을 합산한다."""
         _, stocks = request(port, "/api/stocks?sku=FLOW", token=token)
         return sum(row["quantity"] for row in stocks)
 

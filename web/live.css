@@ -16,6 +16,7 @@ nav a[aria-current]{color:var(--green);border-bottom-color:#0a876e}
 h1{font-size:28px;letter-spacing:-.06em;line-height:1.35;margin-top:7px}h2{font-size:17px;letter-spacing:-.035em}h3{font-size:15px}
 .secondary,small{font-size:12px;color:var(--muted)}.panel,.metric,dialog{border:1px solid var(--border);background:white;border-radius:15px;padding:21px;min-width:0}
 .panel,.metric{box-shadow:0 1px 2px #16393905}.stack{display:flex;flex-direction:column;gap:18px;min-width:0}
+/* 관제 대상과 상세 정보가 나란히 보이는 화면의 기준 너비를 정한다. */
 .split{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(318px,1fr);align-items:start;gap:18px}
 .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:15px;margin-bottom:18px}
 .metric{padding:18px 21px;display:flex;flex-direction:column;justify-content:space-between;gap:9px}.metric:first-child{background:#123a38;color:white;border-color:#123a38}
@@ -25,6 +26,7 @@ h1{font-size:28px;letter-spacing:-.06em;line-height:1.35;margin-top:7px}h2{font-
 .badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:4px 9px;border-radius:7px;color:#49606b;background:#eff3f5;white-space:nowrap}
 .badge:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 .ok{color:#086551;background:#e0f5ee}.fail{color:#af3225;background:#ffebe6}.warn{color:#88600b;background:#fff4d9}
+/* 표처럼 정렬하되 행을 버튼으로 유지한다. 선택 상태는 aria-pressed와 맞춘다. */
 #targets,#alarms,#members,#audit,.resource{margin-top:15px}.probe{display:grid;width:100%;grid-template-columns:1.5fr 96px 105px minmax(75px,1fr) 85px;align-items:center;gap:9px;padding:14px 12px;text-align:left;color:#1b3940;border-color:transparent;border-radius:9px;font-weight:500;min-height:68px}
 .probe+.probe{margin-top:4px}.probe[aria-pressed="true"],.resource[aria-pressed="true"]{background:#eff9f6;border-color:#91c7ba}
 .probe-head{font-size:12px;color:var(--muted);min-height:0;padding:0 12px 8px}.probe strong{font-size:14px;display:block}.probe small{display:block;margin-top:2px}
@@ -33,14 +35,17 @@ h1{font-size:28px;letter-spacing:-.06em;line-height:1.35;margin-top:7px}h2{font-
 .event .row{flex-wrap:wrap}.event strong,.account-row strong{display:block}.event .secondary{display:block;margin-top:5px}.empty{padding:25px 12px;text-align:center;font-size:13px;border-radius:10px;background:#f5f9f8;color:var(--muted)}
 #measured{margin-top:16px;display:flex;flex-wrap:wrap;align-items:baseline;gap:10px}#latency{margin:14px 0 5px;min-height:70px}
 #latency svg{width:100%;display:block}#cause:empty,#kube-ai:empty{display:none}.hint{margin:16px 0 24px}
+/* 워크로드의 긴 이름과 상태 코드가 상세 근거 영역을 침범하지 않도록 분리한다. */
 #cluster-info:not(:empty){margin-bottom:16px}.resource{width:100%;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px}.resource small{display:block;font-weight:400;margin-top:4px}
 .resource+.resource{margin-top:5px}#workloads h2:not(:first-child){margin-top:24px}.mono{overflow-wrap:anywhere}
 #notice,#password-error:not(:empty),.credentials #notice:not(:empty){background:#fff1e8;color:#913b1c;font-size:13px;padding:12px;border-radius:8px;margin-bottom:15px}#notice:empty{display:none}.credentials #notice:not(:empty){margin:14px 0 0}
+/* 로그인과 계정 관리가 같은 입력 간격을 쓰고, 오류는 해당 폼 가까이 표시한다. */
 form{display:grid;gap:16px;margin-top:18px}label{font-size:13px;font-weight:600;display:grid;gap:6px}input,select{font-weight:400;padding:10px;font-size:14px}
 .audit-panel{margin:18px 0 30px}.log{display:grid;grid-template-columns:150px 1fr 1fr 2fr;align-items:center;font-size:13px}.account-row .row{flex-wrap:wrap}
 dialog{width:min(400px,92%);padding:24px;color:var(--ink)}dialog::backdrop{background:#0b242990}
 .signin{min-height:100vh;display:grid;place-items:center;padding:24px 14px;background-color:#f0f5f4;background-image:radial-gradient(#cedfdd .75px,transparent .75px);background-size:20px 20px}
 .credentials{width:min(426px,100%);padding:34px;box-shadow:0 15px 46px #0f494910}.credentials h1{font-size:24px;margin:32px 0 8px}.credentials>p{color:#426269;font-size:14px}.credentials form{margin-top:25px}
+/* 표 너비를 먼저 줄이고, 더 좁아지면 내비게이션과 서비스 목록을 재배치한다. */
 @media(max-width:1050px){.probe{grid-template-columns:minmax(95px,1fr) 84px 92px 74px}.probe>:nth-child(4){display:none}.bar{gap:22px}nav{gap:16px}.panel{padding:17px}.metric{padding:15px}.user{gap:0}.user button{padding:7px}.heading{margin:20px 0}}
 @media(max-width:900px){.bar{flex-wrap:wrap;padding-top:12px;gap:8px}.bar nav{order:3;width:100%;min-height:43px;gap:22px}.split{display:flex;flex-direction:column;gap:14px}.split>*{width:100%}.stack{gap:14px}.metrics{grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:14px}.probe{grid-template-columns:1fr 100px 103px 92px}.user{flex-wrap:wrap}.heading{flex-wrap:wrap}}
 @media(max-width:560px){body{font-size:13px}.bar{gap:8px}.brand{font-size:18px;gap:5px}.brand svg{width:26px;height:26px}nav a{font-size:12px}.bar nav{gap:12px;justify-content:space-between;flex-wrap:wrap}.user button{font-size:12px;padding:7px}.heading{align-items:end}h1{font-size:23px}h2{font-size:16px}.heading .row{flex-wrap:wrap}.metric{padding:13px}.num{font-size:22px}.metric .flex{gap:5px}.panel{padding:15px}.probe{padding:10px 8px;grid-template-columns:1fr auto;gap:5px 10px}.probe .badge{justify-self:end}.probe-head{display:none}.log{grid-template-columns:1fr 1fr}.credentials{padding:24px}.metric .secondary{font-size:11px}.account-row .row{gap:6px}.row{max-width:100%}.user{margin-left:0}.bar{justify-content:space-between}input,select{font-size:16px}}

@@ -170,6 +170,7 @@ class Monitor:
     """대상별 단일 수집 루프를 둔다. 느린 대상 하나가 다른 대상의 갱신을 막지 않는다."""
 
     def __init__(self, ledger, targets, interval, kube=None):
+        """측정 대상과 최신 상태를 인스턴스마다 분리하고 기존 경보 이력을 보존한다."""
         if not 2<=interval<=300:
             raise ValueError("관제 주기는 2~300초입니다.")
         self.ledger, self.targets, self.interval, self.kube = ledger, targets, interval, kube
@@ -186,7 +187,9 @@ class Monitor:
     def start(self):
         """앱 시작 시에만 실행한다. 브라우저 개수에 따라 점검 트래픽이 증가하지 않는다."""
         def periodic(name,period,fn):
+            """수집 단위마다 스레드 하나만 만든다. 동일 대상은 앞선 요청이 끝나야 다시 실행된다."""
             def worker():
+                """실제 경과 시간은 단조 시계로 재고, 중지 신호가 오면 다음 주기 전에 깨어난다."""
                 while not self.stop.is_set():
                     tick = time.monotonic()
                     try:
@@ -206,9 +209,11 @@ class Monitor:
             thread.start()
 
         def system():
+            """호스트 측정이 완성된 후에만 새 객체로 바꿔 절반만 갱신된 지표를 피한다."""
             self.host = host_metrics(self.ledger.path)
 
         def workloads():
+            """워크로드 조회가 끝난 시간을 붙여 오래된 결과를 구별한다."""
             self.cluster = {**self.kube.snapshot(),"at":time.time()}
 
         periodic("host",self.interval,system)

@@ -18,6 +18,7 @@ function renderDiagnosis(host, data) {
     const title=el('div','','ai-title');
     title.append(el('strong',c.title),el('span','순위 점수 '+c.score));
     const tags=el('div','','signals');
+    // 다른 후보의 근거가 섞이지 않도록 같은 응답 안에서 연결된 식별자만 선택한다.
     for (const e of data.evidence.filter(e=>c.evidence_ids.includes(e.id))) {
       tags.append(el('span',e.id+' · '+e.label));
     }

@@ -74,11 +74,13 @@ class LocalServer(uvicorn.Server):
     """Uvicorn이 애플리케이션 초기화와 요청 수신 준비를 마친 시점에 주소를 알린다."""
 
     def __init__(self, config: uvicorn.Config, *, open_browser: bool) -> None:
+        """브라우저 자동 실행 여부와 주소를 이미 공지했는지를 별도로 관리한다."""
         super().__init__(config)
         self._open_browser = open_browser
         self._announced = False
 
     async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        """서버가 실제로 요청을 받을 준비가 끝난 뒤 접속 주소를 한 번만 표시한다."""
         # 단순히 포트를 선점한 직후나 임의의 시간만큼 대기한 뒤 열면 첫 요청이
         # 실패할 수 있다. 기본 startup이 실제 서버를 만든 경우에만 진행한다.
         await super().startup(sockets=sockets)

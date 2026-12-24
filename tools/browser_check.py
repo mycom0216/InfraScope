@@ -35,6 +35,7 @@ def fixture(db, warmup=0):
     """외부 서비스에 의존하지 않고 이 테스트가 연 루프백에만 3가지 관측을 만든다."""
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
+            """발주 경로만 지정한 정상 횟수 이후 503을 보내고 비교용 경로는 계속 200을 유지한다."""
             # 문서 캡처에서는 정상 응답과 장애 응답의 전환을 실제 요청으로 보여 준다.
             if self.path=="/bad":
                 service.bad_count += 1
@@ -75,6 +76,7 @@ def launch(db: Path, *extra: str):
             # 첫 줄이 오지 않아도 테스트가 무한 대기하지 않도록 종료 시간을 둔다.
             ready = queue.Queue()
             def read():
+                """준비 문구를 큐로 넘기고 메인 검증 루프에는 별도 대기 제한을 둔다."""
                 for line in process.stdout:
                     ready.put(line.strip())
             threading.Thread(target=read,daemon=True).start()
@@ -215,6 +217,13 @@ def run(browser: Browser, db: Path, screenshots: Path | None):
         expect(viewer.locator("#technical")).to_be_hidden()
         expect(viewer.locator("#notes")).to_be_hidden()
         assert viewer.request.get(url+"/api/admin/users").status==403
+        # 조회 전용 계정을 정지한 뒤 이미 열려 있던 별도 세션까지 폐기됐는지 검증한다.
+        # 확인 대화상자는 이 테스트가 생성한 viewer를 변경할 때 한 번만 수락한다.
+        page.once("dialog", lambda dialog: dialog.accept())
+        viewer_row = page.locator("#members .account-row").filter(has_text="viewer")
+        viewer_row.get_by_role("button", name="사용 정지").click()
+        expect(viewer_row).to_contain_text("정지됨")
+        assert viewer.request.get(url+"/api/live").status==401
         viewer.close()
         second = open_dashboard(browser,url,errors)
         page.goto(url+"/replay")

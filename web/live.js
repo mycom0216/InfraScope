@@ -82,7 +82,7 @@ function metric(title,value,info,percentage) {
   }
   return box;
 }
-// 관측이 만료된 대상은 정상 합계에 넣지 않는다.
+// 미접수 경보와 모든 열린 경보를 따로 센다. 자원 관측이 만료되면 0% 대신 대시로 표시한다.
 function drawMetrics(data) {
   const active=data.incidents.filter(i=>i.closed===null).length;
   const summary=metric('열린 경보',active+'건',data.targets.length+'개 대상');
@@ -93,10 +93,10 @@ function drawMetrics(data) {
     $('metrics').append(metric(label,v==null?'—':v.toFixed(1)+'%',key==='disk'?'DB 저장 볼륨':'실행 호스트',v??0));
   }
 }
+// HTTP 응답이 있으면 실제 코드를 보존하고, 응답이 없는 경우에만 연결 실패 사유를 사용한다.
 function measurement(p) {
   return p.code ? 'HTTP '+p.code : p.error?errors[p.error]:'TCP 연결';
 }
-// 점검 대상의 실제 주소는 표시하지 않는다. 선택 상태는 설정 요약 키로 유지한다.
 // 사용자가 선택한 대상의 안정적인 키를 기준으로 차트와 진단을 함께 전환한다.
 function drawTargets(data) {
   const list=$('targets'), head=el('div','probe probe-head');
@@ -155,7 +155,6 @@ function drawAlarms(data) {
     box.append(row);
   }
 }
-// Kubernetes 서버에서 정리한 제한된 필드만 받는다. 리소스별 분석 근거를 교차 사용하지 않는다.
 // Pod와 Deployment 선택은 종류와 이름으로 구분하고 해당 행의 근거만 보여 준다.
 function drawCluster(data) {
   const box=$('workloads'),top=$('cluster-info'),side=$('kube-ai');

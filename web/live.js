@@ -181,7 +181,12 @@ function drawCluster(data) {
       const text=el('div');
       let sub;
       if(type==='pods') sub=item.status+' · 준비 '+item.ready+'/'+item.total+' · 재시작 '+item.restarts+'회 '+item.reasons.join(' / ');
-      else if(type==='deployments') sub='준비 '+item.ready+'/'+item.desired+' · 가용 '+item.available+' · 갱신 '+item.updated;
+      else if(type==='deployments'){
+        // 새 배포의 성공 여부와 지금 트래픽을 받을 수 있는 복제본 수를 구분한다.
+        const phase={deadline:'배포 기한 초과',failed:'배포 실패',pending:'새 세대 관측 대기',
+          deleting:'삭제 중',paused:'일시 정지',updating:'갱신 중',available:'배포 완료',scaled:'축소'};
+        sub=phase[item.rollout]+' · 준비 '+item.ready+'/'+item.desired+' · 가용 '+item.available+' · 갱신 '+item.updated;
+      }
       else sub=item.type+' · 포트 '+item.port_count+'개';
       text.append(el('strong','',item.name),el('small','',sub)); row.append(text);
       if(item.state)row.append(pill(item.state));
@@ -250,6 +255,7 @@ async function refresh(){
     if(tab==='accounts')drawAdmin(...data);
     else if(tab==='kube'){lastKube=data;drawCluster(data);}
     else {
+      $('ai-offline').hidden=data.model_ready;
       lastLive=data;
       drawMetrics(data); drawTargets(data); drawAlarms(data);
       $('sampling').textContent=data.interval+'초 주기 · '+data.targets.length+'개 대상';
@@ -309,6 +315,11 @@ async function start(){
     const form=event.currentTarget;
     try{await api('/api/admin/users',Object.fromEntries(new FormData(form)));form.reset();await refresh();}
     catch(e){notify(e.message);}
+  };
+  $('model-reload').hidden=session.role!=='admin'||!session.writable;
+  $('model-reload').onclick=async()=>{
+    try{ await api('/api/admin/model/reload',{}); await refresh(); }
+    catch(e){ notify(e.message); }
   };
   $('reload').onclick=refresh;
   window.addEventListener('hashchange',route);

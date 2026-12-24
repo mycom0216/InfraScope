@@ -17,6 +17,8 @@
   <div id="notice" role="alert" hidden></div>
   <!-- 수집 주기와 화면 갱신 주기가 다르므로 서버가 측정한 시각을 대상마다 표시한다. -->
   <section id="overview" hidden>
+    <p id="ai-offline" role="status" hidden>원인 분석 모델을 확인할 수 없습니다. 기본 관제는 계속됩니다.
+      <button id="model-reload" hidden>모델 다시 읽기</button></p>
     <div class="metrics" id="metrics"></div>
     <div class="split">
       <div class="stack">

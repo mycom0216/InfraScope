@@ -22,7 +22,7 @@ from .schema import Contract
 from .store import Ledger, Conflict
 from .auth import Accounts, Credentials, Bootstrap, NewUser, Access, PasswordChange, LIFETIME
 from .live import Monitor
-from .diagnosis import (predict, facts_from_frame, facts_from_probe, facts_from_pod,
+from .diagnosis import (predict, model_ready, facts_from_frame, facts_from_probe, facts_from_pod,
                         facts_from_deployment, facts_from_kube_error)
 
 
@@ -212,10 +212,16 @@ def create_app(db_path: Path, *, capture: Path | None = None, read_only: bool = 
         accounts.update(request.state.actor,username,entry)
         return {"updated":True}
 
+    @app.post("/api/admin/model/reload")
+    def reload_model():
+        """파일 경로는 서버 고정값이다. 사용자가 업로드한 모델은 실행하지 않는다."""
+        return {"ready":model_ready(reload=True)}
+
     @app.get("/api/live")
     def live(request: Request):
         """AI에는 한 대상의 최신 관측만 전달한다. 여러 호스트 징후를 무작위로 조합하지 않는다."""
         snapshot = monitor.snapshot(internal=request.state.actor.operator)
+        snapshot["model_ready"]=model_ready()
         for t in snapshot["targets"]:
             t["diagnosis"]=predict(["stale"] if t["stale"] else facts_from_probe(t["current"]))
         return snapshot

@@ -222,6 +222,9 @@ def facts_from_pod(pod: dict) -> list[str]:
 
 def facts_from_deployment(d: dict) -> list[str]:
     """의도적인 0개 배포를 장애로 해석하지 않는다."""
+    # 새 사양이 반영되기 전의 수치, 의도적인 중지·삭제는 장애의 근거가 아니다.
+    if d.get("rollout") in ("pending","deleting","paused","scaled"):
+        return []
     if d.get("state") not in ("warn","fail") or d.get("desired",0) <= 0:
         return []
     facts = []
@@ -312,3 +315,9 @@ def predict(facts: Iterable[str]) -> dict:
     except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
         model = None
     return _rank(facts, model)
+
+def model_ready(*, reload=False):
+    """운영자 요청 때만 캐시를 비우고 대표 표본으로 실제 추론까지 확인한다."""
+    if reload:
+        _load.cache_clear()
+    return predict(["forecast_503","ai_refused"])["status"] == "ranked"

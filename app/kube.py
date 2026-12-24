@@ -166,17 +166,30 @@ def _deployment(item: dict) -> dict:
     # 아직 컨트롤러가 새 사양을 보지 못했다면 이전 상태를 그대로 정상으로 쓰지 않는다.
     generation = _count(item["metadata"].get("generation", 0))
     observed = _count(status.get("observedGeneration", 0))
-    if item["metadata"].get("deletionTimestamp") or observed < generation:
-        state = "warn"
+    # 이전 버전의 복제본이 요청을 처리해도 새 버전의 배포는 실패할 수 있다.
+    # 컨트롤러가 아직 보지 못한 세대의 조건과 삭제 중인 객체는 진단에서 제외한다.
+    conditions = _objects(status.get("conditions", []))
+    failed = next((c for c in conditions if c.get("type")=="Progressing"
+                   and c.get("status")=="False"), None)
+    if item["metadata"].get("deletionTimestamp"):
+        state, rollout = "warn", "deleting"
+    elif observed < generation:
+        state, rollout = "warn", "pending"
+    elif item["spec"].get("paused") is True:
+        state, rollout = "warn", "paused"
     elif desired == 0:
-        state = "unknown" if not (ready or available or updated) else "warn"
+        state, rollout = ("unknown" if not (ready or available or updated) else "warn"), "scaled"
+    elif failed or any(c.get("type")=="ReplicaFailure" and c.get("status")=="True" for c in conditions):
+        deadline = failed and failed.get("reason") == "ProgressDeadlineExceeded"
+        state, rollout = "fail", "deadline" if deadline else "failed"
     elif not available:
-        state = "fail"
-    elif ready < desired or available < desired or updated < desired:
-        state = "warn"
+        state, rollout = "fail", "updating"
+    elif ready < desired or available < desired or updated < desired or _count(status.get("replicas",desired)) > desired:
+        state, rollout = "warn", "updating"
     else:
-        state = "ok"
-    return dict(desired=desired, ready=ready, available=available, updated=updated, state=state)
+        state, rollout = "ok", "available"
+    return dict(desired=desired, ready=ready, available=available, updated=updated, state=state,
+                rollout=rollout, generation=generation, observed=observed)
 
 
 def _service(item: dict) -> dict:

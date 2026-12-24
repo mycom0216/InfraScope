@@ -89,7 +89,13 @@ class Target(Contract):
 
     @property
     def key(self):
-        """대상 설정이 바뀌면 과거 경보와 합쳐지지 않도록 고유 키를 만든다."""
+        """지연 기준은 측정 정책이다. 이름·주소·기대 코드가 같으면 기존 경보를 이어 간다."""
+        # 2.0 기본 정책(800ms)의 키와 호환한다. 지정했던 다른 기준은 초기화 시 이전한다.
+        return self.model_copy(update={"slow_ms":800}).legacy_key
+
+    @property
+    def legacy_key(self):
+        """이전 버전에서 현재 설정 그대로 저장한 키를 재현한다."""
         return hashlib.sha256(encode(self.model_dump()).encode()).hexdigest()[:24]
 
 
@@ -152,9 +158,13 @@ def probe(target: Target) -> dict:
     except (OSError,http.client.HTTPException):
         error="tcp_failed"
     ms = round((time.monotonic()-start)*1000,1)
-    slow = error is None and ms>=target.slow_ms
+    # 요청 실패와 대기 시간은 독립된 관측이다. 실패한 5xx에 지연이 겹쳐도 장애를 낮추지 않는다.
+    slow = ms>=target.slow_ms
     # 4xx는 실제 요청이 거절된 사실을 보이되, 서버 중단으로 단정하지 않는다.
-    state = "warn" if slow or (error and code is not None and code<500) else "fail" if error else "ok"
+    if error:
+        state = "warn" if code is not None and code<500 else "fail"
+    else:
+        state = "warn" if slow else "ok"
     return {"kind":target.kind,"state":state,"code":code,"error":error,"slow":slow,"ms":ms}
 
 
@@ -183,6 +193,28 @@ class Monitor:
         self.lock = threading.Lock()
         with self.ledger.connection() as db:
             db.executescript(SQL)
+            db.execute("BEGIN IMMEDIATE")
+            for t in targets:
+                # 2.0은 사용자 지정 지연 기준도 키에 넣었다. 정확히 일치한 과거 구성만
+                # 연결하고 이미 새 키에 열린 경보가 있으면 원래 사건은 이력으로 남긴다.
+                if t.key == t.legacy_key or isinstance(t, SelfTarget):
+                    continue
+                db.execute("UPDATE samples SET target=? WHERE target=?", (t.key,t.legacy_key))
+                db.execute("""UPDATE incidents SET target=? WHERE target=? AND (closed IS NOT NULL OR
+                           NOT EXISTS (SELECT 1 FROM incidents WHERE target=? AND closed IS NULL))""",
+                           (t.key,t.legacy_key,t.key))
+
+    def cycle(self, name, fn):
+        """한 주기의 저장까지 성공해야 중단 표시를 해제한다. DB 장애 중에는 메모리에 남긴다."""
+        try:
+            fn()
+        except Exception:
+            # 접속 오류 본문에는 인증 정보가 포함될 수 있어 실패한 수집 단위만 기록한다.
+            with self.lock:
+                self.errors.add(name)
+        else:
+            with self.lock:
+                self.errors.discard(name)
 
     def start(self):
         """앱 시작 시에만 실행한다. 브라우저 개수에 따라 점검 트래픽이 증가하지 않는다."""
@@ -192,15 +224,7 @@ class Monitor:
                 """실제 경과 시간은 단조 시계로 재고, 중지 신호가 오면 다음 주기 전에 깨어난다."""
                 while not self.stop.is_set():
                     tick = time.monotonic()
-                    try:
-                        fn()
-                    except Exception:
-                        # 원격 서버 오류 본문이나 노출 가능한 설정값을 로그에 쓰지 않는다.
-                        with self.lock:
-                            self.errors.add(name)
-                    else:
-                        with self.lock:
-                            self.errors.discard(name)
+                    self.cycle(name,fn)
                     # 지연 시 밀린 요청을 몰아서 보내지 않고 한 주기를 건너뛴다.
                     elapsed = time.monotonic()-tick
                     self.stop.wait(period-elapsed if elapsed < period else period)
@@ -245,7 +269,7 @@ class Monitor:
             if previous and previous[0]>=at:
                 return
             db.execute("INSERT INTO samples(target,at,state,payload) VALUES (?,?,?,?)",
-                       (key,at,p["state"],encode(p)))
+                       (key,at,p["state"],encode(dict(p,slow_ms=target.slow_ms))))
             db.execute("""DELETE FROM samples WHERE target=? AND id <=
                 (SELECT id FROM samples WHERE target=? ORDER BY id DESC LIMIT 1 OFFSET 360)""",(key,key))
             active = db.execute("SELECT id,streak FROM incidents WHERE target=? AND closed IS NULL",(key,)).fetchone()
@@ -256,7 +280,9 @@ class Monitor:
             elif active:
                 # 재시작이나 관측 공백을 사이에 둔 성공은 서로 연속되지 않는다.
                 contiguous = previous and previous[0]>=self.started and at-previous[0]<=self.ttl
-                prior = active["streak"] if contiguous else 0
+                with self.lock:
+                    interrupted = key in self.errors
+                prior = active["streak"] if contiguous and not interrupted else 0
                 streak = prior+1 if p["state"]=="ok" else 0
                 db.execute("UPDATE incidents SET streak=?,closed=? WHERE id=?",
                            (streak,at if streak>=3 else None,active["id"]))

@@ -186,9 +186,13 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError("웹 화면 파일이 누락됐습니다.")
             if not (ROOT / "data" / "wms-capture.json").is_file():
                 raise ValueError("내장 실습 자료가 누락됐습니다.")
-            from app.diagnosis import predict
-            if predict(["forecast_503","ai_refused"])["status"]!="ranked":
-                raise ValueError("원인 후보 모델 파일과 버전을 확인하세요.")
+            from app.diagnosis import model_ready
+            available = model_ready()
+            if not available:
+                # 배포 전 점검은 엄격하게 실패시킨다. 운영 중에는 수집과 경보가 우선이다.
+                if args.check:
+                    raise ValueError("원인 후보 모델 파일과 버전을 확인하세요.")
+                print("AI unavailable. Monitoring continues.",file=sys.stderr,flush=True)
             if args.check:
                 # 기존 DB를 열거나 변경하지 않고 같은 저장 경로에 임시 DB를 만든다.
                 if db_path.exists() and not db_path.is_file():

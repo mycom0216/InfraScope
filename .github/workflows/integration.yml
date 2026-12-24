@@ -29,7 +29,10 @@ jobs:
           echo "PGPASSWORD=$pw" >> "$GITHUB_ENV"
           echo "INFRASCOPE_DSN=host=127.0.0.1 dbname=is_lab user=postgres" >> "$GITHUB_ENV"
           echo "INFRASCOPE_RESTORE_DSN=host=127.0.0.1 dbname=is_copy user=postgres" >> "$GITHUB_ENV"
-          docker run -d --name infrascope-pg -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD -e POSTGRES_DB=is_lab postgres:16
+          # pg_dump와 복원 서버의 주 버전을 일치시켜 신버전 전용 설정문의 혼입을 막는다.
+          major=$(pg_dump --version | awk '{print $3}' | cut -d. -f1)
+          [[ "$major" =~ ^(16|17|18|19)$ ]]
+          docker run -d --name infrascope-pg -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD -e POSTGRES_DB=is_lab "postgres:$major"
           docker run -d --name infrascope-check -p 127.0.0.1:9090:9090 prom/prometheus:v3.5.0
           for i in {1..30}; do pg_isready -q && break || sleep 1; done
           createdb is_copy

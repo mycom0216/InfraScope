@@ -57,6 +57,17 @@ def pg_tool(command, url=None):
                    stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 
 
+def check_major(url,tool):
+    """DB 서버와 같은 주 버전의 도구를 요구해 구버전 서버에서 읽지 못할 덤프를 피한다."""
+    from .postgres import driver
+    import re
+    info = subprocess.check_output([tool,"--version"],timeout=10,text=True)
+    major = re.search(r"PostgreSQL\)\s+(\d+)",info)
+    with driver().connect(url,connect_timeout=5) as db:
+        if not major or int(major[1])!=db.info.server_version//10000:
+            raise ValueError("PostgreSQL 서버와 백업 도구의 주 버전을 일치시키세요.")
+
+
 def create(ledger, folder):
     """DB 자체의 일관된 스냅샷을 얻고 검증이 끝난 뒤 같은 볼륨에서 최종 이름을 부여한다."""
     folder = Path(folder).resolve()
@@ -69,6 +80,7 @@ def create(ledger, folder):
         stage=Path(temp)/name
         if pg:
             from .postgres import dsn
+            check_major(dsn(),"pg_dump")
             pg_tool(["pg_dump","-w","-Fc","--schema=infrascope","-f",str(stage)],dsn())
             # 압축 해제·전체 SQL 변환이 성공하는지 확인한다. 실제 복원 검사는 별도 DB에서 한다.
             pg_tool(["pg_restore","--no-owner","--no-privileges","--file="+os.devnull,str(stage)])
@@ -122,6 +134,7 @@ def restore_postgres(source):
     url=os.environ.get("INFRASCOPE_RESTORE_DSN")
     if not url or url==os.environ.get("INFRASCOPE_DSN"):
         raise ValueError("복원 전용 빈 PostgreSQL DB를 지정하세요.")
+    check_major(url,"pg_restore")
     with pg.connect(url,connect_timeout=5) as db:
         if db.execute("""SELECT 1 FROM pg_namespace WHERE nspname='infrascope'
                  UNION ALL SELECT 1 FROM information_schema.tables
